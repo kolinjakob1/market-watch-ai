@@ -1,15 +1,6 @@
 {
-  "cash": 217.35297271401316,
+  "cash": 237.15026245648278,
   "closed": [
-    {
-      "entry": 83.0941,
-      "exit": 82.7,
-      "pnl": -0.15,
-      "reason": "STOP",
-      "strategy": "exploration_paper",
-      "symbol": "SOL/USD",
-      "time": "2026-11-12T11:18:12+00:00"
-    },
     {
       "entry": 229.7,
       "exit": 228.7,
@@ -2700,12 +2691,21 @@
       "strategy": "trend",
       "symbol": "UNI/USD",
       "time": "2026-11-29T19:38:11+00:00"
+    },
+    {
+      "entry": 215.04,
+      "exit": 213.5,
+      "pnl": -0.2,
+      "reason": "STOP",
+      "strategy": "exploration_paper",
+      "symbol": "BCH/USD",
+      "time": "2026-11-29T19:48:17+00:00"
     }
   ],
   "cooldown": {
     "AAVE/USD": "2026-11-29T15:03:09+00:00",
     "AVAX/USD": "2026-11-29T14:13:07+00:00",
-    "BCH/USD": "2026-11-29T15:18:10+00:00",
+    "BCH/USD": "2026-11-29T19:48:17+00:00",
     "BTC/USD": "2026-11-29T18:18:09+00:00",
     "DOGE/USD": "2026-11-29T00:28:09+00:00",
     "ETH/USD": "2026-11-29T13:23:09+00:00",
@@ -2714,24 +2714,13 @@
     "SOL/USD": "2026-11-29T19:03:09+00:00",
     "UNI/USD": "2026-11-29T19:38:11+00:00"
   },
-  "last_heartbeat": "2026-11-29T19:43:15+00:00",
+  "last_heartbeat": "2026-11-29T19:48:17+00:00",
   "last_scan": {
     "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-11-29T19:43:15+00:00"
+    "time": "2026-11-29T19:48:17+00:00"
   },
-  "positions": {
-    "BCH/USD": {
-      "bar": "2026-11-29T19:35:00Z",
-      "entry": 215.04,
-      "qty": 0.09286665240234886,
-      "spent": 20.0,
-      "stop": 214.027875,
-      "strategy": "exploration_paper",
-      "target": 216.861825,
-      "time": "2026-11-29T19:43:15+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
