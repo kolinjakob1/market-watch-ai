@@ -1,15 +1,6 @@
 {
-  "cash": 116.01078868949637,
+  "cash": 237.35297271401316,
   "closed": [
-    {
-      "entry": 8.646,
-      "exit": 8.57,
-      "pnl": -0.24,
-      "reason": "STOP",
-      "strategy": "exploration_paper",
-      "symbol": "AVAX/USD",
-      "time": "2026-11-12T09:03:11+00:00"
-    },
     {
       "entry": 83.0941,
       "exit": 82.7,
@@ -2700,6 +2691,15 @@
       "strategy": "trend",
       "symbol": "SOL/USD",
       "time": "2026-11-29T19:03:09+00:00"
+    },
+    {
+      "entry": 4.732,
+      "exit": 4.71143,
+      "pnl": -0.9,
+      "reason": "STOP",
+      "strategy": "trend",
+      "symbol": "UNI/USD",
+      "time": "2026-11-29T19:38:11+00:00"
     }
   ],
   "cooldown": {
@@ -2712,26 +2712,15 @@
     "LINK/USD": "2026-11-29T07:38:13+00:00",
     "LTC/USD": "2026-11-29T01:53:07+00:00",
     "SOL/USD": "2026-11-29T19:03:09+00:00",
-    "UNI/USD": "2026-11-29T13:23:09+00:00"
+    "UNI/USD": "2026-11-29T19:38:11+00:00"
   },
-  "last_heartbeat": "2026-11-29T19:33:19+00:00",
+  "last_heartbeat": "2026-11-29T19:38:11+00:00",
   "last_scan": {
-    "events": 0,
+    "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-11-29T19:33:19+00:00"
+    "time": "2026-11-29T19:38:11+00:00"
   },
-  "positions": {
-    "UNI/USD": {
-      "bar": "2026-11-29T18:20:00Z",
-      "entry": 4.732,
-      "qty": 25.793542667642885,
-      "spent": 122.23812646914106,
-      "stop": 4.713010000000001,
-      "strategy": "trend",
-      "target": 4.766182,
-      "time": "2026-11-29T18:28:09+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
