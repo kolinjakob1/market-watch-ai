@@ -1,15 +1,6 @@
 {
-  "cash": 226.04734410310584,
+  "cash": 245.8895209999166,
   "closed": [
-    {
-      "entry": 74021.3,
-      "exit": 73792.46,
-      "pnl": -0.76,
-      "reason": "STOP",
-      "strategy": "trend",
-      "symbol": "BTC/USD",
-      "time": "2026-11-11T12:28:11+00:00"
-    },
     {
       "entry": 83.419,
       "exit": 84.0787,
@@ -2700,6 +2691,15 @@
       "strategy": "exploration_paper",
       "symbol": "DOGE/USD",
       "time": "2026-11-29T00:28:09+00:00"
+    },
+    {
+      "entry": 43.785,
+      "exit": 43.57,
+      "pnl": -0.16,
+      "reason": "STOP",
+      "strategy": "exploration_paper",
+      "symbol": "LTC/USD",
+      "time": "2026-11-29T00:43:09+00:00"
     }
   ],
   "cooldown": {
@@ -2710,28 +2710,17 @@
     "DOGE/USD": "2026-11-29T00:28:09+00:00",
     "ETH/USD": "2026-11-28T17:48:08+00:00",
     "LINK/USD": "2026-11-27T19:48:09+00:00",
-    "LTC/USD": "2026-11-27T21:43:08+00:00",
+    "LTC/USD": "2026-11-29T00:43:09+00:00",
     "SOL/USD": "2026-11-27T21:28:10+00:00",
     "UNI/USD": "2026-11-28T12:48:12+00:00"
   },
-  "last_heartbeat": "2026-11-29T00:38:08+00:00",
+  "last_heartbeat": "2026-11-29T00:43:09+00:00",
   "last_scan": {
     "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-11-29T00:38:08+00:00"
+    "time": "2026-11-29T00:43:09+00:00"
   },
-  "positions": {
-    "LTC/USD": {
-      "bar": "2026-11-29T00:30:00Z",
-      "entry": 43.785,
-      "qty": 0.4560932952518237,
-      "spent": 20.0,
-      "stop": 43.653645,
-      "strategy": "exploration_paper",
-      "target": 44.021438999999994,
-      "time": "2026-11-29T00:38:08+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
