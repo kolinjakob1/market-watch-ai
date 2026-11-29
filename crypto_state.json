@@ -1,24 +1,6 @@
 {
-  "cash": 93.93559807323258,
+  "cash": 241.1937597064536,
   "closed": [
-    {
-      "entry": 2081.202,
-      "exit": 2060.16,
-      "pnl": -1.63,
-      "reason": "STOP",
-      "strategy": "breakout",
-      "symbol": "ETH/USD",
-      "time": "2026-11-11T22:37:32+00:00"
-    },
-    {
-      "entry": 8.6312,
-      "exit": 8.559,
-      "pnl": -0.23,
-      "reason": "STOP",
-      "strategy": "exploration_paper",
-      "symbol": "AVAX/USD",
-      "time": "2026-11-12T02:43:15+00:00"
-    },
     {
       "entry": 230.26,
       "exit": 228.8,
@@ -2700,6 +2682,24 @@
       "strategy": "trend",
       "symbol": "BTC/USD",
       "time": "2026-11-29T12:33:09+00:00"
+    },
+    {
+      "entry": 1634.92,
+      "exit": 1660.67,
+      "pnl": 0.25,
+      "reason": "TARGET",
+      "strategy": "exploration_paper",
+      "symbol": "ETH/USD",
+      "time": "2026-11-29T13:23:09+00:00"
+    },
+    {
+      "entry": 4.611,
+      "exit": 4.699,
+      "pnl": 2.0,
+      "reason": "TARGET",
+      "strategy": "trend",
+      "symbol": "UNI/USD",
+      "time": "2026-11-29T13:23:09+00:00"
     }
   ],
   "cooldown": {
@@ -2708,40 +2708,19 @@
     "BCH/USD": "2026-11-29T01:03:09+00:00",
     "BTC/USD": "2026-11-29T12:33:09+00:00",
     "DOGE/USD": "2026-11-29T00:28:09+00:00",
-    "ETH/USD": "2026-11-29T08:03:10+00:00",
+    "ETH/USD": "2026-11-29T13:23:09+00:00",
     "LINK/USD": "2026-11-29T07:38:13+00:00",
     "LTC/USD": "2026-11-29T01:53:07+00:00",
     "SOL/USD": "2026-11-29T07:33:08+00:00",
-    "UNI/USD": "2026-11-29T03:38:10+00:00"
+    "UNI/USD": "2026-11-29T13:23:09+00:00"
   },
-  "last_heartbeat": "2026-11-29T13:18:10+00:00",
+  "last_heartbeat": "2026-11-29T13:23:09+00:00",
   "last_scan": {
-    "events": 0,
+    "events": 2,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-11-29T13:18:10+00:00"
+    "time": "2026-11-29T13:23:09+00:00"
   },
-  "positions": {
-    "ETH/USD": {
-      "bar": "2026-11-29T12:35:00Z",
-      "entry": 1634.92,
-      "qty": 0.0122146924207919,
-      "spent": 19.999999999999996,
-      "stop": 1627.7179107142858,
-      "strategy": "exploration_paper",
-      "target": 1647.883760714286,
-      "time": "2026-11-29T12:43:15+00:00"
-    },
-    "UNI/USD": {
-      "bar": "2026-11-29T12:45:00Z",
-      "entry": 4.611,
-      "qty": 27.0684842395916,
-      "spent": 125.00000000000001,
-      "stop": 4.584641250000001,
-      "strategy": "trend",
-      "target": 4.6584457499999985,
-      "time": "2026-11-29T12:53:10+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
