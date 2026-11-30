@@ -2,41 +2,8 @@
   "version": 1,
   "initial": 500,
   "cash": 222.52053299999994,
-  "realized": -77.479501,
-  "positions": [
-    {
-      "symbol": "NFLX",
-      "underlying": "NFLX",
-      "multiplier": 1,
-      "feed": "iex",
-      "signal_bar": "2026-11-30T11:20:00-05:00",
-      "quantity": 1.640665,
-      "entry": 60.950889999999994,
-      "cost": 99.999992,
-      "mark": 61.67826,
-      "stop": 59.73187219999999,
-      "target": 63.38892559999999,
-      "planned_risk": 1.9999998388370053,
-      "opened_at": "2026-11-30T16:29:09.077403+00:00",
-      "strategy": "intraday-momentum-v2"
-    },
-    {
-      "symbol": "NVDA",
-      "underlying": "NVDA",
-      "multiplier": 1,
-      "feed": "iex",
-      "signal_bar": "2026-11-30T11:35:00-05:00",
-      "quantity": 0.666267,
-      "entry": 150.08993999999998,
-      "cost": 99.999974,
-      "mark": 151.12872,
-      "stop": 147.0881412,
-      "target": 156.0935376,
-      "planned_risk": 1.9999994810795927,
-      "opened_at": "2026-11-30T16:44:11.913133+00:00",
-      "strategy": "intraday-momentum-v2"
-    }
-  ],
+  "realized": -75.80144200000001,
+  "positions": [],
   "closed": [
     {
       "symbol": "MSTR",
@@ -1147,6 +1114,46 @@
       "pnl": -0.691256,
       "closed_at": "2026-11-27T17:49:12.095793+00:00",
       "reason": "session close"
+    },
+    {
+      "symbol": "NFLX",
+      "underlying": "NFLX",
+      "multiplier": 1,
+      "feed": "iex",
+      "signal_bar": "2026-11-30T11:20:00-05:00",
+      "quantity": 1.640665,
+      "entry": 60.950889999999994,
+      "cost": 99.999992,
+      "mark": 61.58835,
+      "stop": 59.73187219999999,
+      "target": 63.38892559999999,
+      "planned_risk": 1.9999998388370053,
+      "opened_at": "2026-11-30T16:29:09.077403+00:00",
+      "strategy": "intraday-momentum-v2",
+      "exit": 61.58835,
+      "pnl": 1.045858,
+      "closed_at": "2026-11-30T20:49:10.790203+00:00",
+      "reason": "session close"
+    },
+    {
+      "symbol": "NVDA",
+      "underlying": "NVDA",
+      "multiplier": 1,
+      "feed": "iex",
+      "signal_bar": "2026-11-30T11:35:00-05:00",
+      "quantity": 0.666267,
+      "entry": 150.08993999999998,
+      "cost": 99.999974,
+      "mark": 151.03880999999998,
+      "stop": 147.0881412,
+      "target": 156.0935376,
+      "planned_risk": 1.9999994810795927,
+      "opened_at": "2026-11-30T16:44:11.913133+00:00",
+      "strategy": "intraday-momentum-v2",
+      "exit": 151.03880999999998,
+      "pnl": 0.632201,
+      "closed_at": "2026-11-30T20:49:10.790203+00:00",
+      "reason": "session close"
     }
   ],
   "last_entry": {
@@ -1177,7 +1184,16 @@
     "IWM": "2026-11-18",
     "DIA": "2026-11-27"
   },
-  "updated_at": "2026-11-30T20:44:11.600880+00:00",
-  "equity": 424.405974,
-  "unsettled": []
+  "updated_at": "2026-11-30T20:49:10.413729+00:00",
+  "equity": 424.198558,
+  "unsettled": [
+    {
+      "date": "2026-11-30",
+      "amount": 101.04585
+    },
+    {
+      "date": "2026-11-30",
+      "amount": 100.632175
+    }
+  ]
 }
