@@ -1,15 +1,6 @@
 {
-  "cash": 80.39864375632713,
+  "cash": 100.56033770971158,
   "closed": [
-    {
-      "entry": 69666.639,
-      "exit": 69291.5,
-      "pnl": -1.05,
-      "reason": "STOP",
-      "strategy": "trend",
-      "symbol": "BTC/USD",
-      "time": "2026-11-13T14:08:10+00:00"
-    },
     {
       "entry": 8.573,
       "exit": 8.50001,
@@ -2700,6 +2691,15 @@
       "strategy": "exploration_paper",
       "symbol": "AAVE/USD",
       "time": "2026-11-30T20:28:21+00:00"
+    },
+    {
+      "entry": 4.661,
+      "exit": 4.7128,
+      "pnl": 0.16,
+      "reason": "TARGET",
+      "strategy": "exploration_paper",
+      "symbol": "UNI/USD",
+      "time": "2026-11-30T22:08:10+00:00"
     }
   ],
   "cooldown": {
@@ -2712,14 +2712,14 @@
     "LINK/USD": "2026-11-29T07:38:13+00:00",
     "LTC/USD": "2026-11-30T08:08:09+00:00",
     "SOL/USD": "2026-11-30T07:38:12+00:00",
-    "UNI/USD": "2026-11-30T19:48:20+00:00"
+    "UNI/USD": "2026-11-30T22:08:10+00:00"
   },
-  "last_heartbeat": "2026-11-30T22:03:09+00:00",
+  "last_heartbeat": "2026-11-30T22:08:10+00:00",
   "last_scan": {
-    "events": 0,
+    "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-11-30T22:03:09+00:00"
+    "time": "2026-11-30T22:08:10+00:00"
   },
   "positions": {
     "DOGE/USD": {
@@ -2731,16 +2731,6 @@
       "strategy": "trend",
       "target": 0.058520655,
       "time": "2026-11-30T21:18:10+00:00"
-    },
-    "UNI/USD": {
-      "bar": "2026-11-30T20:50:00Z",
-      "entry": 4.661,
-      "qty": 4.284497947350589,
-      "spent": 19.999999999999996,
-      "stop": 4.636054464285714,
-      "strategy": "exploration_paper",
-      "target": 4.705901964285713,
-      "time": "2026-11-30T20:58:09+00:00"
     }
   },
   "version": 1
