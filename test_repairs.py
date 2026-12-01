@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, Mock
 from test_scanner import NOW, event, market
 import scanner
