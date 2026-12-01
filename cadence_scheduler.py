@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from urllib import request, error
 
 WORKFLOW = 'cadence.yml'
-CADENCES = {'crypto.yml': (300, 180),
-            'robinhood.yml': (300, 240), 'news.yml': (600, 360)}
+CADENCES = {'crypto.yml': (1200, 180),
+            'robinhood.yml': (1200, 840), 'news.yml': (600, 360)}
 
 
 def utc(epoch):
@@ -77,12 +77,17 @@ def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=tim
         required = set(CADENCES) - {'news.yml'}
         if not required <= set(cursor) <= (set(CADENCES) | {'scanner.yml'}) or not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in cursor.values()):
             raise ValueError('Invalid resume cursor')
-        due.update({name: value for name, value in cursor.items() if name in CADENCES})
+        # Drop off-grid slots inherited from the former five-minute schedule.
+        for name, value in cursor.items():
+            if name in CADENCES:
+                period, offset = CADENCES[name]
+                if (value - offset) % period == 0:
+                    due[name] = value
     retry_at = {}
     failures = {}
     if bootstrap:
         # Immediate initial scans; later sessions preserve fixed wall-clock slots.
-        for name in ('crypto.yml', 'news.yml'):
+        for name in ('news.yml',):
             try:
                 github.dispatch(name)
                 print(f'DISPATCH bootstrap {name} accepted={utc(now())}', flush=True)

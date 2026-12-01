@@ -22,7 +22,7 @@ Crypto runs the closed-five-minute-bar breakout strategy, allowing the last thre
 
 ## Scan clock
 
-`cadence.yml` keeps one dispatcher running, instead of relying on a new GitHub cron event for each scan. It starts crypto at UTC minutes 03/08/13/18/23/28/33/38/43/48/53/58; sports at 02/12/22/32/42/52; stocks at 04/09/.../59 in the existing weekday UTC 13–21 window, plus a weekend 16:14 status report. Each dispatched scanner checks out current main and retains its existing concurrency, ledger and failure notification behavior. Individual scanner workflows are manual/API only; their old cron and push triggers are removed to avoid duplicate scans.
+`cadence.yml` keeps one dispatcher running, instead of relying on a new GitHub cron event for each scan. It starts crypto every 20 minutes at UTC minutes 03/23/43; stocks every 20 minutes at 14/34/54 in the existing weekday UTC 13–21 window, plus a weekend 16:14 status report. Sports scans are manual only. Each dispatched scanner checks out current main and retains its existing concurrency, ledger and failure notification behavior. Individual scanner workflows are manual/API only; their old cron and push triggers are removed to avoid duplicate scans.
 
 The first deployment uses a 90-second clock session to verify replacement handoff immediately. Subsequent sessions run 55 minutes and require an accepted self-dispatch before ending. An hourly cron at minute 11 provides recovery if a worker dies; it can still be late. Scanner API dispatch is retried, sustained dispatch failure fails visibly, and the existing Telegram failure workflow also watches the clock. Disable the Cadence Scheduler workflow in Actions to stop the clock and its queued successors.
 
@@ -46,4 +46,6 @@ Stock/options coverage is a 30-symbol watchlist using IEX, with OPRA entitlement
 
 
 ### Sports quota protection (December 2026)
-Sports is manual-only via the Sports Odds Scanner workflow. The cadence worker no longer launches sports scans, and legacy bot-triggered runs exit before API calls. Each manual scan checks the provider's credit headers on the free sports catalog endpoint, allows at most three US moneyline league requests, and paces total usage to 14 credits per UTC calendar day (unused allowance carries forward in the month). Missing usage headers block paid-credit requests. The report includes remaining credits. Stock, crypto and news cadence is unchanged. No paid plan or private Polymarket API key is required for this public-market-data scanner.
+Sports is manual-only via the Sports Odds Scanner workflow. The cadence worker no longer launches sports scans, and legacy bot-triggered runs exit before API calls. Each manual scan checks the provider's credit headers on the free sports catalog endpoint, allows at most three US moneyline league requests, and paces total usage to 14 credits per UTC calendar day (unused allowance carries forward in the month). Missing usage headers block paid-credit requests. The report includes remaining credits. News cadence is unchanged; stock and crypto now run every 20 minutes. No paid plan or private Polymarket API key is required for this public-market-data scanner.
+
+The 20-minute schedule does not alter the five-minute candle strategy or its freshness checks. Signals may be missed and simulated exits can be delayed between scans; no broker orders are submitted.

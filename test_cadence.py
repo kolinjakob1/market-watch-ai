@@ -33,15 +33,31 @@ class CadenceTests(unittest.TestCase):
         self.assertFalse(clock.stock_slot(t))
         self.assertTrue(clock.stock_slot(epoch('2026-11-02T14:04:00Z')))
         self.assertTrue(clock.stock_slot(epoch('2026-11-01T16:14:00Z')))
-    def test_real_ten_and_five_minute_intervals_without_drift(self):
+    def test_real_ten_and_twenty_minute_intervals_without_drift(self):
         timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer)
-        clock.run(gh,1500,now=timer.now,sleep=timer.sleep)
-        for workflow,interval in [('crypto.yml',300),('news.yml',600)]:
+        clock.run(gh,4200,now=timer.now,sleep=timer.sleep)
+        for workflow,interval in [('crypto.yml',1200),('news.yml',600)]:
             starts=[t for name,t in gh.events if name==workflow]
             self.assertGreaterEqual(len(starts),3)
             self.assertTrue(all(b-a==interval for a,b in zip(starts,starts[1:])))
         self.assertFalse(any(n in ('robinhood.yml','scanner.yml') for n,t in gh.events))
         self.assertIsNotNone(gh.cursor)
+    def test_weekday_stock_twenty_minute_cadence(self):
+        timer=FakeTime(epoch('2026-11-02T14:00:00Z'));gh=FakeGitHub(timer)
+        clock.run(gh,3600,now=timer.now,sleep=timer.sleep)
+        starts=[t for name,t in gh.events if name=='robinhood.yml']
+        self.assertEqual(starts,[epoch('2026-11-02T14:14:00Z'),epoch('2026-11-02T14:34:00Z'),epoch('2026-11-02T14:54:00Z')])
+
+    def test_old_five_minute_cursor_moves_to_new_grid(self):
+        timer=FakeTime(epoch('2026-11-02T14:07:00Z'));gh=FakeGitHub(timer)
+        old={'crypto.yml':epoch('2026-11-02T14:08:00Z'),
+             'robinhood.yml':epoch('2026-11-02T14:09:00Z'),
+             'news.yml':epoch('2026-11-02T14:16:00Z')}
+        clock.run(gh,60,cursor=old,now=timer.now,sleep=timer.sleep)
+        self.assertFalse(gh.events)
+        self.assertEqual(gh.cursor['crypto.yml'],epoch('2026-11-02T14:23:00Z'))
+        self.assertEqual(gh.cursor['robinhood.yml'],epoch('2026-11-02T14:14:00Z'))
+
     def test_handoff_catches_slot_crossed_during_worker_startup(self):
         timer=FakeTime(epoch('2026-11-01T17:42:50Z'));first=FakeGitHub(timer)
         clock.run(first,5,now=timer.now,sleep=timer.sleep)
