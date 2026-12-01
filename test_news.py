@@ -16,6 +16,34 @@ def article(identity=1, minutes=20):
 
 
 class NewsTests(unittest.TestCase):
+    def setUp(self):
+        p = patch.object(n, 'asset_universe', return_value=({'AAPL','XYZ'}, {'BTC','BTCUSD'}))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_catalyst_labels_and_uncertainty(self):
+        self.assertEqual(n.classify('XYZ receives FDA approval')[1], 'Potentially bullish')
+        self.assertEqual(n.classify('XYZ issues profit warning')[1], 'Potentially bearish')
+        self.assertEqual(n.classify('XYZ may receive FDA approval'), None)
+        self.assertEqual(n.classify('XYZ expects FDA approval; FDA approves other drug')[1], 'Uncertain')
+        self.assertEqual(n.classify('XYZ announces strategic review')[1], 'Uncertain')
+        self.assertEqual(n.classify('XYZ announces phase 2 clinical trial results')[1], 'Uncertain')
+        self.assertIsNone(n.classify('XYZ opens new office'))
+
+    def test_us_listing_filter_and_readable_message(self):
+        a = article()
+        a.update(headline='XYZ wins major contract', symbols=['XYZ','ENENTO'])
+        b = article(2)
+        b.update(headline='Biohit issues profit warning', symbols=['BIOBV'])
+        selected = n.select([a,b], {'seen':{}}, NOW, ({'XYZ'}, {'BTC'}))
+        self.assertEqual(len(selected), 1)
+        message = selected[0][1][1]
+        self.assertIn('Potentially bullish',message)
+        self.assertIn('Why it matters:',message)
+        self.assertIn('Verify:',message)
+        self.assertNotIn('ENENTO',message)
+        self.assertNotIn('BIOBV',message)
+
     def test_duplicate_stale_future_and_updated_stories(self):
         old = article(2, 120)
         future = article(3, -5)
