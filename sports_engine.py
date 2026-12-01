@@ -80,13 +80,122 @@ def consensus(event, now):
     return {home: p, away: 1 - p}, len(books)
 
 
+# College feeds use different school names. Strip only known NCAA nicknames,
+# preserve the complete school identifier, and reject ambiguous bare names.
+COLLEGE_MASCOTS = sorted({
+ 'Bulldogs','Eagles','Keydets','Spartans','Red Storm','Lions','Owls','Wildcats','Huskies','Trojans',
+ 'Tigers','Wolf Pack','Wolfpack','Broncos','Rebels','Dons','Bears','Golden Bears','Bruins','Ducks',
+ 'Beavers','Cardinal','Cougars','Utes','Buffaloes','Sun Devils','Aggies','Lobos','Aztecs','Rams',
+ 'Falcons','Cowboys','Horned Frogs','Longhorns','Sooners','Red Raiders','Jayhawks','Cyclones',
+ 'Mountaineers','Bearcats','Knights','Golden Knights','Bison','Bulls','Hokies','Cavaliers',
+ 'Blue Devils','Tar Heels','Demon Deacons','Yellow Jackets','Seminoles','Hurricanes','Orange',
+ 'Fighting Irish','Panthers','Cardinals','Boilermakers','Hoosiers','Fighting Illini','Wolverines',
+ 'Buckeyes','Nittany Lions','Scarlet Knights','Terrapins','Hawkeyes','Badgers','Golden Gophers',
+ 'Cornhuskers','Volunteers','Commodores','Crimson Tide','Razorbacks','Gamecocks','Gators',
+ 'Rebels','Musketeers','Friars','Hoyas','Bluejays','Golden Eagles','Blue Demons','Pirates',
+ 'Gaels','Saints','Billikens','Flyers','Explorers','Colonials','Revolutionaries','Minutemen',
+ 'Dukes','Spiders','Bonnies','Patriots','Rockets','RedHawks','Zips','Bobcats','Golden Flashes',
+ 'Chippewas','Huskers','Mavericks','Jaguars','Titans','Vikings','Penguins','Noreasters',
+ 'Raiders','Crusaders','Flames','Purple Aces','Sycamores','Salukis','Redbirds','Racers','Braves',
+ 'Bears','Bison','Jackrabbits','Coyotes','Fighting Hawks','Fighting Scots','Leathernecks',
+ 'Tommies','Antelopes','Lumberjacks','Thunderbirds','Trailblazers',
+ 'Grizzlies','Grizz','Bengals','Vandals','Hornets','Bobcats','Roadrunners','Anteaters',
+ 'Highlanders','Matadors','Gauchos','Rainbow Warriors','Beach','Tritons','Mustangs','Toreros',
+ 'Waves','Pilots','Zags','Toros','49ers','Mean Green','Blazers','Shockers','Green Wave','Tigers',
+ 'Golden Hurricane','Runners','Bearkats','Owls','Hilltoppers','Blue Raiders','Miners',
+ 'Monarchs','Dukes','Thundering Herd','Chanticleers','Warhawks','Ragin Cajuns','Red Wolves',
+ 'Trojans','Eagles','Golden Panthers','Jaspers','Peacocks','Stags','Red Foxes','Broncs',
+ 'Purple Eagles','Golden Griffins','Saint Peters','Bobcats','Terriers','Black Bears','Great Danes',
+ 'River Hawks','Catamounts','Retrievers','Seawolves','Bearcats','Black Knights','Midshipmen',
+ 'Mountain Hawks','Bison','Raiders','Greyhounds','Lafayette Leopards','Leopards','Crimson',
+ 'Big Red','Quakers','Tigers','Big Green','Bulldogs','Bears','Lions','Bulldogs','Dolphins',
+ 'Ospreys','Hatters','Governors','Lions','Royals','Sugar Bears','Colonels','Screaming Eagles',
+ 'Eagles','Buccaneers','Mocs','Paladins','Spartans','Terriers','Runnin Bulldogs','Keydets',
+ 'Runnin Utes','Running Rebels','Runnin Rebels','Fighting Camels','Seahawks','Phoenix',
+ 'Pride','Dragons','Tribe','Aggies','Cougars','Bulldogs','Hampton Pirates','Tigers','Bears',
+ 'Eagles','Wildcats','Red Flash','Blue Devils','Sharks','Knights','Pioneers','Dolphins',
+ 'Hawks','Skyhawks','Lancers','Bison','Hornets','Eagles','Bulldogs','Rattlers','Wildcats',
+ 'Delta Devils','Golden Lions','Panthers','Braves','Tigers','Jaguars','Privateers',
+ 'Islanders','Cardinals','Cowboys','Demons','Lions','Colonels','Vaqueros','Texans',
+ 'Warriors','Redhawks','Red Wolves','Blue Hens','Bears','Eagles','Ospreys','Norse',
+ 'Golden Grizzlies','Wolverines','Fighting Leathernecks','Fighting Sioux','Thunderbirds',
+ 'Blue Hose','Paladins','Runnin Bulldogs','Rams','Explorers'
+},key=lambda v:len(norm(v)),reverse=True)
+COLLEGE_ALIASES = {
+ 'usc':'southerncalifornia','southerncal':'southerncalifornia','unlv':'nevadalasvegas',
+ 'ucla':'californialosangeles','ucberkeley':'california','cal':'california',
+ 'uconn':'connecticut','umass':'massachusetts','umasslowell':'massachusettslowell',
+ 'lsu':'louisianastate','smu':'southernmethodist','tcu':'texaschristian',
+ 'byu':'brighamyoung','vcu':'virginiacommonwealth','uab':'alabamabirmingham',
+ 'ucf':'centralflorida','usf':'southflorida','utep':'texaselpaso','utsa':'texassanantonio',
+ 'fau':'floridaatlantic','fiu':'floridainternational','unc':'northcarolina',
+ 'uncw':'northcarolinawilmington','uncgreensboro':'northcarolinagreensboro',
+ 'uncg':'northcarolinagreensboro','ncstate':'northcarolinastate',
+ 'penn':'pennsylvania','pitt':'pittsburgh','olemiss':'mississippi','miamifl':'miamiflorida',
+ 'miamioh':'miamiohio','miamiofohio':'miamiohio','stjohns':'saintjohns',
+ 'stjosephs':'saintjosephs','stbonaventure':'saintbonaventure',
+ 'stlouis':'saintlouis','stmarys':'saintmarys','stthomas':'saintthomas',
+ 'lmu':'loyolamarymount','loyolachicago':'loyolaillinoischicago','loyolaillinois':'loyolaillinoischicago',
+ 'sdsu':'sandiegostate','ucsb':'californiasantabarbara','ucirvine':'californiairvine',
+ 'ucdavis':'californiadavis','ucriverside':'californiariverside',
+ 'ucsd':'californiasandiego','csun':'calstatenorthridge','csuf':'calstatefullerton',
+ 'fresnostate':'calstatefresno','sanfrancisco':'sanfrancisco','vmi':'virginiamilitaryinstitute',
+ 'liu':'longislanduniversity','iupui':'indianapolis','iuindy':'indianapolis',
+ 'omaha':'nebraskaomaha','nebraskaomaha':'nebraskaomaha','milwaukee':'wisconsinmilwaukee',
+ 'greenbay':'wisconsingreenbay','umbc':'marylandbaltimorecounty','purduefortwayne':'purduefortwayne',
+ 'utrgv':'texasriograndevalley','fgcu':'floridagulfcoast','appstate':'appalachianstate',
+ 'etsu':'easttennesseestate','mtsu':'middletennesseestate','sfa':'stephenfaustin',
+ 'southeastmissouristate':'southeastmissouristate','semostate':'southeastmissouristate',
+ 'semo':'southeastmissouristate','siue':'southernillinoisedwardsville',
+ 'siu':'southernillinois','sacstate':'sacramentostate','calpoly':'calpoly',
+ 'hawaii':'hawaii','hawaiiatmanoa':'hawaii','longbeachstate':'calstatelongbeach',
+ 'calstatelongbeach':'calstatelongbeach','csbakersfield':'calstatebakersfield',
+ 'csub':'calstatebakersfield','calstbakersfield':'calstatebakersfield',
+ 'newmexicost':'newmexicostate','texasam':'texasam','texasaandm':'texasam',
+ 'mcneese':'mcneesestate','mcneesestate':'mcneesestate',
+}
+AMBIGUOUS_COLLEGE = {'miami','loyola','saintfrancis','stfrancis','sfu','asu','usu','osu','msu','sjsu','ut','isu','uc','ua','calstate','state','washingtonstateuniversity'}
+
+def school_key(value):
+    name = norm(value)
+    for mascot in COLLEGE_MASCOTS:
+        suffix = norm(mascot)
+        if name.endswith(suffix) and len(name) > len(suffix)+2:
+            # Require a word boundary in the original spelling to avoid e.g. nicknames
+            # that occur inside a school name.
+            words = value.lower().split()
+            for i in range(1,len(words)):
+                if norm(' '.join(words[i:])) == suffix:
+                    name = norm(' '.join(words[:i]))
+                    break
+            else:
+                continue
+            break
+    if name == 'miami':
+        if norm(value).endswith('hurricanes'):
+            name = 'miamiflorida'
+        elif norm(value).endswith('redhawks'):
+            name = 'miamiohio'
+    if name in AMBIGUOUS_COLLEGE:
+        return None
+    return COLLEGE_ALIASES.get(name,name) if len(name)>=3 else None
+
+def school_match(side, reference):
+    key = school_key(reference)
+    if not key:
+        return False
+    team = side.get('team') or {}
+    return any(school_key(v)==key for v in (team.get('name'),team.get('alias')) if isinstance(v,str) and v)
+
 def match(market, events):
     sides = market.get('marketSides', [])
     if len(sides) != 2 or not all(s.get('tradable') for s in sides):
         return None
     # Explicit team identity only. No substring or fuzzy matching.
+    college = market_league(market) in COLLEGE_CODES
     names = [team_names(s.get('team') or {}) for s in sides]
-    if not all(names) or names[0] & names[1] or {s.get('long') for s in sides} != {True, False}:
+    if ((not college and (not all(names) or names[0] & names[1]))
+            or {s.get('long') for s in sides} != {True, False}):
         return None
     start = stamp(market.get('gameStartTime'))
     if not start:
@@ -97,7 +206,12 @@ def match(market, events):
         home,away = norm(e['home_team']),norm(e['away_team'])
         if not et or not home or not away or home == away or abs((et-start).total_seconds()) > 900:
             continue
-        if (home in names[0] and away in names[1]) or (away in names[0] and home in names[1]):
+        if college:
+            forward = school_match(sides[0],e['home_team']) and school_match(sides[1],e['away_team'])
+            reverse = school_match(sides[0],e['away_team']) and school_match(sides[1],e['home_team'])
+            if forward != reverse:
+                matches.append(e)
+        elif (home in names[0] and away in names[1]) or (away in names[0] and home in names[1]):
             matches.append(e)
     return matches[0] if len(matches) == 1 else None
 
@@ -110,7 +224,10 @@ def team_names(team):
 
 
 def event_team(side,event):
-    candidates = team_names(side.get('team') or {}) & {norm(event['home_team']),norm(event['away_team'])}
+    if str((side.get('team') or {}).get('league','')).lower() in COLLEGE_CODES:
+        candidates = {norm(n) for n in (event['home_team'],event['away_team']) if school_match(side,n)}
+    else:
+        candidates = team_names(side.get('team') or {}) & {norm(event['home_team']),norm(event['away_team'])}
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
@@ -201,7 +318,8 @@ SOCCER_ALIASES = {
  'den':'soccer_denmark_superliga','gre':'soccer_greece_super_league',
  'pol':'soccer_poland_ekstraklasa','sui':'soccer_switzerland_superleague',
  'swe':'soccer_sweden_allsvenskan','nor':'soccer_norway_eliteserien',
- 'copa':'soccer_spain_copa_del_rey','bundesliga2':'soccer_germany_bundesliga2',
+ 'copa':'soccer_spain_copa_del_rey','cdr':'soccer_spain_copa_del_rey',
+ 'dfb':'soccer_germany_dfb_pokal','fra2':'soccer_france_ligue_two','bundesliga2':'soccer_germany_bundesliga2',
  'serie_b':'soccer_italy_serie_b','laliga2':'soccer_spain_segunda_division'
 }
 

@@ -66,6 +66,20 @@ class Repairs(unittest.TestCase):
             self.assertIsNone(crypto.quote_prices({'t':(NOW-timedelta(hours=1)).isoformat(),'bp':100,'ap':100.1}))
 
 class SportsReportTests(unittest.TestCase):
+    def test_college_school_nickname_and_abbreviation_matching(self):
+        m = market()
+        for side,name in zip(m['marketSides'],('USC','Washington')):
+            side['team'].update(name=name,league='cbb')
+        e = event()
+        e.update(home_team='USC Trojans',away_team='Washington Huskies')
+        self.assertIsNotNone(sports.match(m,[e]))
+        self.assertEqual(sports.event_team(m['marketSides'][0],e),'usctrojans')
+        e['away_team']='Washington State Cougars'
+        self.assertIsNone(sports.match(m,[e]))
+        m['marketSides'][1]['team']['name']='Miami'
+        e['away_team']='Miami Hurricanes'
+        self.assertIsNone(sports.match(m,[e]))
+
     def test_explicit_full_name_alias_not_fuzzy(self):
         m = market()
         m['marketSides'][0]['team'].update(name='Celtics',alias='Boston Celtics')
