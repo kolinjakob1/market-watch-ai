@@ -36,11 +36,11 @@ class CadenceTests(unittest.TestCase):
     def test_real_ten_and_five_minute_intervals_without_drift(self):
         timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer)
         clock.run(gh,1500,now=timer.now,sleep=timer.sleep)
-        for workflow,interval in [('scanner.yml',600),('crypto.yml',300),('news.yml',600)]:
+        for workflow,interval in [('crypto.yml',300),('news.yml',600)]:
             starts=[t for name,t in gh.events if name==workflow]
             self.assertGreaterEqual(len(starts),3)
             self.assertTrue(all(b-a==interval for a,b in zip(starts,starts[1:])))
-        self.assertFalse(any(n=='robinhood.yml' for n,t in gh.events))
+        self.assertFalse(any(n in ('robinhood.yml','scanner.yml') for n,t in gh.events))
         self.assertIsNotNone(gh.cursor)
     def test_handoff_catches_slot_crossed_during_worker_startup(self):
         timer=FakeTime(epoch('2026-11-01T17:42:50Z'));first=FakeGitHub(timer)
@@ -51,11 +51,10 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual([n for n,t in second.events],['crypto.yml'])
         self.assertGreaterEqual(second.events[0][1],epoch('2026-11-01T17:43:00Z'))
     def test_transient_dispatch_failure_retries_without_losing_slot(self):
-        timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer,fail='scanner.yml')
+        timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer,fail='crypto.yml')
         clock.run(gh,100,now=timer.now,sleep=timer.sleep)
-        sports=[t for n,t in gh.events if n=='scanner.yml']
-        self.assertEqual(sports,[epoch('2026-11-01T17:42:15Z')])
-        self.assertEqual(len([n for n,t in gh.events if n=='crypto.yml']),1)
+        self.assertEqual([t for n,t in gh.events if n=='crypto.yml'],[epoch('2026-11-01T17:43:15Z')])
+        self.assertFalse(any(n=='scanner.yml' for n,t in gh.events))
     def test_self_dispatch_payload_uses_supported_workflow_inputs(self):
         with patch.dict('os.environ',{'GITHUB_REPOSITORY':'test/repo','GH_TOKEN':'not-real'}):
             gh=clock.GitHub()
@@ -74,9 +73,11 @@ class CadenceTests(unittest.TestCase):
     def test_rolling_upgrade_accepts_old_cursor_and_dispatches_news(self):
         timer=FakeTime(epoch('2026-11-01T17:45:50Z'));gh=FakeGitHub(timer)
         old={name:clock.next_slot(timer.now(),*cadence) for name,cadence in clock.CADENCES.items() if name!='news.yml'}
+        old['scanner.yml']=clock.next_slot(timer.now(),600,120)
         clock.run(gh,20,cursor=old,now=timer.now,sleep=timer.sleep)
         self.assertEqual([name for name,t in gh.events],['news.yml'])
         self.assertIn('news.yml',gh.cursor)
+        self.assertNotIn('scanner.yml',gh.cursor)
 
     def test_unknown_or_invalid_resume_cursor_is_rejected(self):
         timer=FakeTime(epoch('2026-11-01T17:45:50Z'));gh=FakeGitHub(timer)

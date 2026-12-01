@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from urllib import request, error
 
 WORKFLOW = 'cadence.yml'
-CADENCES = {'crypto.yml': (300, 180), 'scanner.yml': (600, 120),
+CADENCES = {'crypto.yml': (300, 180),
             'robinhood.yml': (300, 240), 'news.yml': (600, 360)}
 
 
@@ -73,16 +73,16 @@ def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=tim
     deadline = start + duration
     due = {name: next_slot(start, *cadence) for name, cadence in CADENCES.items()}
     if cursor:
-        # Accept the original three-workflow cursor during a rolling upgrade.
+        # Old workers may hand off a cursor containing the retired sports slot.
         required = set(CADENCES) - {'news.yml'}
-        if not required <= set(cursor) <= set(CADENCES) or not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in cursor.values()):
+        if not required <= set(cursor) <= (set(CADENCES) | {'scanner.yml'}) or not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in cursor.values()):
             raise ValueError('Invalid resume cursor')
-        due.update(cursor)
+        due.update({name: value for name, value in cursor.items() if name in CADENCES})
     retry_at = {}
     failures = {}
     if bootstrap:
         # Immediate initial scans; later sessions preserve fixed wall-clock slots.
-        for name in ('crypto.yml', 'scanner.yml', 'news.yml'):
+        for name in ('crypto.yml', 'news.yml'):
             try:
                 github.dispatch(name)
                 print(f'DISPATCH bootstrap {name} accepted={utc(now())}', flush=True)

@@ -145,6 +145,15 @@ def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
     return picks
 
 
+def credit_budget(usage, now):
+    """Pace a 500-credit free plan: 14 credits accrue per UTC calendar day."""
+    used = usage.get('x-requests-used')
+    remaining = usage.get('x-requests-remaining')
+    if not isinstance(used, int) or not isinstance(remaining, int):
+        return 0
+    return max(0, min(remaining, 14 * now.astimezone(timezone.utc).day - used))
+
+
 def run(now):
     markets = discover(now)
     diagnostics = {}
@@ -158,8 +167,9 @@ def run(now):
                'bundesliga': 'soccer_germany_bundesliga', 'seriea': 'soccer_italy_serie_a',
                'ligue1': 'soccer_france_ligue_one', 'ucl': 'soccer_uefa_champs_league'}
     present = {str((s.get('team') or {}).get('league', '')).lower() for m in markets for s in m.get('marketSides', [])}
+    usage = {}
     catalog = request_json(requests.get, 'https://api.the-odds-api.com/v4/sports', 'Odds API',
-                           params={'apiKey': required_env('ODDS_API_KEY')})
+                           params={'apiKey': required_env('ODDS_API_KEY')}, usage=usage)
     if not isinstance(catalog, list):
         raise ScannerError('Unexpected sports catalog response')
     sport_keys = {leagues[k] for k in present & leagues.keys()}
@@ -175,10 +185,22 @@ def run(now):
     active_keys = {i['key'] for i in catalog if i.get('active')}
     sport_keys &= active_keys
     events = []
-    for sport in sorted(sport_keys):
+    # At most three one-credit league requests per manually triggered scan.
+    # Prioritize leagues whose exchange games are nearest to starting.
+    def priority(key):
+        relevant = [abs((stamp(m['gameStartTime']) - now).total_seconds()) for m in markets
+                    if any(leagues.get(str((s.get('team') or {}).get('league', '')).lower()) == key
+                           or key.startswith(families.get(str((s.get('team') or {}).get('league', '')).lower(), '\0'))
+                           for s in m.get('marketSides', []))]
+        return min(relevant, default=float('inf')), key
+    requested = 0
+    for sport in sorted(sport_keys, key=priority)[:3]:
+        if credit_budget(usage, now) < 1:
+            break
         rows = request_json(requests.get, 'https://api.the-odds-api.com/v4/sports/' + sport + '/odds',
                             'Odds API', params={'apiKey': required_env('ODDS_API_KEY'), 'regions': 'us',
-                                                'markets': 'h2h', 'oddsFormat': 'decimal'})
+                                                'markets': 'h2h', 'oddsFormat': 'decimal'}, usage=usage)
+        requested += 1
         if not isinstance(rows, list):
             raise ScannerError('Unexpected Odds API response')
         events.extend(rows)
@@ -262,7 +284,9 @@ def run(now):
     # Repeat the ranked report each scan, as requested; state is history, not suppression.
     lines = [f'SPORTS | {len(picks)} BUY / {len(selected)} ranked | ' +
              now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
-             'BUY = net edge >= 2¢. PASS = no bet at this price.']
+             'BUY = net edge >= 2¢. PASS = no bet at this price.',
+             f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
+             f'{credit_budget(usage, now)} available under paced budget.']
     for i, p in enumerate(selected, 1):
         when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
             ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')

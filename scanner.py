@@ -28,6 +28,7 @@ def telegram_token(value):
     return token
 
 def request_json(method, url, service, **kwargs):
+    usage = kwargs.pop('usage', None)
     for attempt in range(3):
         try:
             response = method(url, timeout=20, allow_redirects=False, **kwargs)
@@ -38,6 +39,16 @@ def request_json(method, url, service, **kwargs):
             continue
         if not 200 <= response.status_code < 300:
             raise ScannerError(f'{service} returned HTTP {response.status_code}')
+        if usage is not None:
+            for name in ('x-requests-used', 'x-requests-remaining', 'x-requests-last'):
+                try:
+                    value = int(response.headers[name])
+                    if value >= 0:
+                        usage[name] = value
+                    else:
+                        usage.pop(name, None)
+                except (KeyError, ValueError, TypeError):
+                    usage.pop(name, None)
         try:
             return response.json()
         except ValueError:
@@ -74,6 +85,10 @@ def send_telegram(token, chat_id, message):
 
 def main():
     dry_run = '--dry-run' in sys.argv
+    # An old cadence worker may still dispatch during deployment. Spend no credits.
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_ACTOR') == 'github-actions[bot]':
+        print('Sports scanner is manual-only; automatic dispatch skipped before API calls.')
+        return
     token = telegram_token(required_env('TELEGRAM_BOT_TOKEN')) if not dry_run else None
     chat_id = required_env('TELEGRAM_CHAT_ID') if not dry_run else None
     from sports_engine import run

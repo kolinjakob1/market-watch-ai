@@ -66,6 +66,14 @@ class Repairs(unittest.TestCase):
             self.assertIsNone(crypto.quote_prices({'t':(NOW-timedelta(hours=1)).isoformat(),'bp':100,'ap':100.1}))
 
 class SportsReportTests(unittest.TestCase):
+    def test_credit_budget_fails_closed_and_preserves_monthly_allowance(self):
+        start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        self.assertEqual(sports.credit_budget({}, start), 0)
+        self.assertEqual(sports.credit_budget({'x-requests-used': 0, 'x-requests-remaining': 500}, start), 14)
+        self.assertEqual(sports.credit_budget({'x-requests-used': 14, 'x-requests-remaining': 486}, start), 0)
+        self.assertEqual(sports.credit_budget({'x-requests-used': 0, 'x-requests-remaining': 500}, start + timedelta(days=30)), 434)
+        self.assertEqual(sports.credit_budget({'x-requests-used': 0, 'x-requests-remaining': 1}, start), 1)
+
     def test_ten_distinct_candidates_and_live_coverage(self):
         markets, events = [], []
         for i in range(14):
@@ -81,6 +89,8 @@ class SportsReportTests(unittest.TestCase):
                 side['team'].update(name=team,league='nba')
             markets.append(m);events.append(e)
         def api(method,url,service,**kwargs):
+            if 'usage' in kwargs:
+                kwargs['usage'].update({'x-requests-used':0,'x-requests-remaining':500,'x-requests-last':0})
             if url.endswith('/sports'):return [{'key':'basketball_nba','active':True,'title':'NBA'}]
             if url.endswith('/odds'):return events
             return {'marketData':{'state':'MARKET_STATE_OPEN','bestBid':{'value':'.49','currency':'USD'},
