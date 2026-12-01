@@ -66,6 +66,12 @@ class Repairs(unittest.TestCase):
             self.assertIsNone(crypto.quote_prices({'t':(NOW-timedelta(hours=1)).isoformat(),'bp':100,'ap':100.1}))
 
 class SportsReportTests(unittest.TestCase):
+    def test_quota_status_distinguishes_missing_headers_and_pacing(self):
+        self.assertIn('missing', sports.quota_status({}, NOW))
+        self.assertIn('exhausted', sports.quota_status({'x-requests-used':500,'x-requests-remaining':0}, NOW))
+        self.assertIn('paced', sports.quota_status({'x-requests-used':28,'x-requests-remaining':472}, NOW))
+        self.assertEqual(sports.quota_status({'x-requests-used':0,'x-requests-remaining':500}, NOW),'available')
+
     def test_scope_and_rotation_reserve_three_categories(self):
         catalog = [{'key':'soccer_epl','title':'EPL','active':True},
                    {'key':'soccer_japan_j_league','title':'J League','active':True},

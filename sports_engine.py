@@ -285,6 +285,16 @@ def soccer_consensus(event, now):
     return {k:v/total for k,v in median.items()}, len(books)
 
 
+def quota_status(usage, now):
+    if not isinstance(usage.get('x-requests-used'), int) or not isinstance(usage.get('x-requests-remaining'), int):
+        return 'usage headers missing; paid-credit requests blocked'
+    if usage['x-requests-remaining'] <= 0:
+        return 'provider quota exhausted'
+    if credit_budget(usage, now) <= 0:
+        return 'paced monthly allowance reached'
+    return 'available'
+
+
 def run(now):
     all_markets = discover(now)
     diagnostics = {}
@@ -306,6 +316,8 @@ def run(now):
     if type(cursor) is not int or cursor < 0:
         raise ScannerError('Invalid soccer rotation cursor')
     chosen, next_cursor = choose_leagues(scoped, active_keys, now, cursor)
+    initial_quota = quota_status(usage, now)
+    print(f'Sports quota at start: {initial_quota}; used={usage.get("x-requests-used", "unknown")}; remaining={usage.get("x-requests-remaining", "unknown")}; planned={chosen}')
     events_by_key = {}
     requested = 0
     for sport in chosen:
@@ -324,20 +336,33 @@ def run(now):
     live_markets = 0
     checked_ids = set()
     soccer_research = []
+    group_stats = {g:{'feed not fetched':0,'no exact fixture':0,'matched':0,'consensus or quote rejected':0,'assessed':0} for g in GROUPS}
     for m in markets:
         group = groups_by_id[str(m['id'])]
         key = keys_by_id[str(m['id'])]
+        stats = group_stats[group]
+        if key not in events_by_key:
+            stats['feed not fetched'] += 1
+            continue
         if group == SOCCER:
             # Never compare a 3-way result with a binary contract without verified settlement rules.
             e = match(m, events_by_key.get(key, []))
             if e:
+                stats['matched'] += 1
                 fair = soccer_consensus(e, max(now, datetime.now(timezone.utc)))
                 if fair:
                     soccer_research.append((m, e, fair))
+                    stats['assessed'] += 1
+                else:
+                    stats['consensus or quote rejected'] += 1
+            else:
+                stats['no exact fixture'] += 1
             continue
         e = match(m, events_by_key.get(key, []))
         if not e:
+            stats['no exact fixture'] += 1
             continue
+        stats['matched'] += 1
         checked_ids.add(str(m['id']))
         matched += 1
         live = stamp(e['commence_time']) <= now
@@ -348,10 +373,13 @@ def run(now):
             data = request_json(requests.get, API + '/markets/' + quote(m['slug'], safe='') + '/bbo', 'Polymarket US')
         except ScannerError as exc:
             errors.append(str(exc))
+            stats['consensus or quote rejected'] += 1
             continue
         assessed = evaluate(m, data.get('marketData') or {}, e, checked, min_edge=-1, diagnostics=diagnostics)
         if not assessed:
+            stats['consensus or quote rejected'] += 1
             continue
+        stats['assessed'] += 1
         # One direction per game. Never pad the report with both opposing teams.
         p = max(assessed, key=lambda p: p['edge'])
         p['league'] = str((m['marketSides'][0].get('team') or {}).get('league', '')).upper()
@@ -391,13 +419,20 @@ def run(now):
              'BUY = net edge >= 2¢. PASS = no bet at this price.',
              f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
              f'{credit_budget(usage, now)} available under paced budget.']
-    lines.append('Reference feeds requested: ' + (', '.join(events_by_key) or 'none (quota or coverage)'))
+    lines.append('Reference feeds requested: ' + (', '.join(events_by_key) or 'none'))
+    lines.append('Quota status: ' + quota_status(usage, now))
+    print('Sports reference feed event counts: ' + json.dumps({k:len(v) for k,v in events_by_key.items()}))
+    print('Sports final quota: ' + quota_status(usage, now))
     lines.append('Coverage: counts are contracts, not distinct games.')
     for group in GROUPS:
         group_rows = [(m,k) for m,g,k in scoped if g == group]
         group_keys = sorted({k for m,k in group_rows if k})
         fetched = [k for k in group_keys if k in events_by_key]
         lines.append(f'{group}: {len(group_rows)} markets; {len(fetched)}/{len(group_keys)} mapped league feeds checked.')
+        stats = group_stats[group]
+        summary = '; '.join(f'{k}={v}' for k,v in stats.items())
+        lines.append('Verification: ' + summary)
+        print(f'Sports {group}: {summary}')
         if group == COLLEGE:
             lines.append('Lower divisions/NAIA/JUCO: exchange discovery only where identifiable; reference coverage not guaranteed.')
         if group == SOCCER:
@@ -443,7 +478,12 @@ def run(now):
     if errors:
         lines.append(f'Warning: {len(errors)} quote requests failed.')
     if not selected:
-        lines.append(f'No verified picks. {matched} matched; {len(markets)} markets checked.')
+        lines.append(f'No verified basketball comparisons. {matched} matched; {len(markets)} scoped contracts discovered.')
+        if not events_by_key:
+            lines.append('No independent odds retrieved: ' + quota_status(usage, now) + '.')
+    if diagnostics:
+        lines.append('Basketball rejection reasons: ' + '; '.join(f'{k}={v}' for k,v in sorted(diagnostics.items())))
+        print('Sports rejection reasons: ' + json.dumps(diagnostics))
     lines.append('Estimates only. Check price before acting. No bets placed.')
     body = '\n'.join(lines)
     print(f'Sports: discovered={len(markets)} matched={matched} live={live_markets} qualifying={len(picks)} reported={len(selected)} errors={len(errors)}')
