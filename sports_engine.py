@@ -85,14 +85,33 @@ def match(market, events):
     if len(sides) != 2 or not all(s.get('tradable') for s in sides):
         return None
     # Explicit team identity only. No substring or fuzzy matching.
-    names = [norm((s.get('team') or {}).get('name', '')) for s in sides]
-    if not all(names) or names[0] == names[1] or {s.get('long') for s in sides} != {True, False}:
+    names = [team_names(s.get('team') or {}) for s in sides]
+    if not all(names) or names[0] & names[1] or {s.get('long') for s in sides} != {True, False}:
         return None
     start = stamp(market.get('gameStartTime'))
-    matches = [e for e in events if {norm(e['home_team']), norm(e['away_team'])} == set(names)
-               and stamp(e.get('commence_time'))
-               and abs((stamp(e['commence_time']) - start).total_seconds()) <= 900]
+    if not start:
+        return None
+    matches = []
+    for e in events:
+        et = stamp(e.get('commence_time'))
+        home,away = norm(e['home_team']),norm(e['away_team'])
+        if not et or not home or not away or home == away or abs((et-start).total_seconds()) > 900:
+            continue
+        if (home in names[0] and away in names[1]) or (away in names[0] and home in names[1]):
+            matches.append(e)
     return matches[0] if len(matches) == 1 else None
+
+
+def team_names(team):
+    # Full names or explicit full-name aliases only; never guess from abbreviations.
+    values = [team.get('name'),team.get('alias')]
+    return {norm(v) for v in values if isinstance(v,str) and len(norm(v)) >= 5 and
+            (v == team.get('name') or len(v.split()) >= 2)}
+
+
+def event_team(side,event):
+    candidates = team_names(side.get('team') or {}) & {norm(event['home_team']),norm(event['away_team'])}
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
@@ -123,7 +142,10 @@ def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
     for side in m['marketSides']:
         cost = float(ask if side['long'] else 1 - bid)
         name = side['team']['name']
-        p = fair[0][norm(name)]
+        identity = event_team(side,event)
+        if identity not in fair[0]:
+            return reject('unverified team identity')
+        p = fair[0][identity]
         fee = theta * cost * (1 - cost)
         # Reserve a further cent per contract for slippage/fee rounding.
         edge = p - cost - fee - .01
@@ -137,7 +159,7 @@ def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
                     high = mid
             limit = math.floor(low * 1000) / 1000
             picks.append({'id': str(m['id']) + ':' + str(side['long']), 'slug': m['slug'],
-                          'team': name, 'opponent': event['away_team'] if norm(name) == norm(event['home_team']) else event['home_team'],
+                          'team': name, 'opponent': event['away_team'] if identity == norm(event['home_team']) else event['home_team'],
                           'start': event['commence_time'], 'cost': cost, 'limit': limit,
                           'fair': p, 'edge': edge, 'books': fair[1]})
     if not picks:
@@ -414,45 +436,45 @@ def run(now):
             selected.append(p)
     selected.sort(key=lambda p:p['edge'], reverse=True)
     # Repeat the ranked report each scan, as requested; state is history, not suppression.
-    lines = [f'SPORTS | {len(picks)} BUY / {len(selected)} ranked | ' +
+    lines = [f'SPORTS RESEARCH | {len(selected)} assessed basketball / {len(soccer_research)} soccer references | ' +
              now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
-             'BUY = net edge >= 2¢. PASS = no bet at this price.',
+             'Model estimates, not guaranteed outcomes. No wagers placed.',
              f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
              f'{credit_budget(usage, now)} available under paced budget.']
     lines.append('Reference feeds requested: ' + (', '.join(events_by_key) or 'none'))
     lines.append('Quota status: ' + quota_status(usage, now))
     print('Sports reference feed event counts: ' + json.dumps({k:len(v) for k,v in events_by_key.items()}))
     print('Sports final quota: ' + quota_status(usage, now))
-    lines.append('Coverage: counts are contracts, not distinct games.')
+    coverage_lines = ['COVERAGE | counts are contracts, not distinct games.']
     for group in GROUPS:
         group_rows = [(m,k) for m,g,k in scoped if g == group]
         group_keys = sorted({k for m,k in group_rows if k})
         fetched = [k for k in group_keys if k in events_by_key]
-        lines.append(f'{group}: {len(group_rows)} markets; {len(fetched)}/{len(group_keys)} mapped league feeds checked.')
+        coverage_lines.append(f'{group}: {len(group_rows)} markets; {len(fetched)}/{len(group_keys)} mapped league feeds checked.')
         stats = group_stats[group]
         summary = '; '.join(f'{k}={v}' for k,v in stats.items())
-        lines.append('Verification: ' + summary)
+        coverage_lines.append('Verification: ' + summary)
         print(f'Sports {group}: {summary}')
         if group == COLLEGE:
-            lines.append('Lower divisions/NAIA/JUCO: exchange discovery only where identifiable; reference coverage not guaranteed.')
+            coverage_lines.append('Lower divisions/NAIA/JUCO: exchange discovery only where identifiable; reference coverage not guaranteed.')
         if group == SOCCER:
-            lines.append('Men’s soccer league keys discovered: ' + (', '.join(group_keys) or 'none'))
+            coverage_lines.append('Men’s soccer league keys discovered: ' + (', '.join(group_keys) or 'none'))
     if len(all_markets) > len(markets):
-        lines.append(f'{len(all_markets)-len(markets)} other or unclassified contracts excluded.')
+        coverage_lines.append(f'{len(all_markets)-len(markets)} other or unclassified contracts excluded.')
     for group in (COLLEGE, NBA):
-        lines.append(group + ' | verified two-way comparisons')
+        lines.append('\n' + group + ' | verified moneyline research')
         group_picks = [p for p in selected if p['group'] == group]
         if not group_picks:
-            lines.append('No verified comparisons; check coverage above.')
+            lines.append('No verified comparisons. See coverage below.')
         for i, p in enumerate(group_picks, 1):
             when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
                 ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')
-            action = 'BUY' if p['edge'] >= .02 else 'PASS'
             lines.append(
-                f"{i}. {action} {p['team']} ML vs {p['opponent']} | {p['league']} {when} | "
-                f"Now {p['cost']*100:.1f}¢ / Max {p['limit']*100:.1f}¢ | "
-                f"Edge {p['edge']*100:+.1f}¢ | https://polymarket.us/market/{p['slug']}")
-    lines.append(SOCCER + ' | regulation 1X2 research only')
+                f"{i}. {p['team']} ML vs {p['opponent']} | {p['league']} {when}\n"
+                f"Model {p['fair']:.0%} | Exchange {p['cost']*100:.1f}¢ | "
+                f"Model difference after costs {p['edge']*100:+.1f}¢ | {p['books']} books\n"
+                f"https://polymarket.us/market/{p['slug']}")
+    lines.append('\n' + SOCCER + ' | regulation 1X2 research only')
     soccer_research.sort(key=lambda item:abs((stamp(item[1]['commence_time'])-now).total_seconds()))
     if not soccer_research:
         lines.append('No exact fixture with three fresh reference books; no verified soccer comparison.')
@@ -460,19 +482,9 @@ def run(now):
         lines.append(f"{e['home_team']} vs {e['away_team']} | {books} books | "
                      f"Home {fair[norm(e['home_team'])]:.0%} / Draw {fair['draw']:.0%} / Away {fair[norm(e['away_team'])]:.0%} "
                      f"| No exchange edge calculated | https://polymarket.us/market/{m['slug']}")
-    # Make exchange discovery visible even when reference matching is unavailable.
-    for group in GROUPS:
-        represented = {p['slug'] for p in selected if p['group'] == group}
-        if group == SOCCER:
-            represented.update(m['slug'] for m,e,fair in soccer_research[:5])
-        unverified = [(m,k) for m,g,k in scoped if g == group and m.get('slug') not in represented]
-        unverified.sort(key=lambda item:abs((stamp(item[0]['gameStartTime'])-now).total_seconds()))
-        if unverified:
-            lines.append(group + ' | additional exchange listings (UNRATED)')
-            for m,k in unverified[:3]:
-                names = [str((s.get('team') or {}).get('name') or s.get('description') or '') for s in m.get('marketSides', [])]
-                label = ' / '.join(n for n in names if n) or str(m.get('title') or m['slug'])
-                lines.append(f"{label[:150]} | {market_league(m)} | https://polymarket.us/market/{m['slug']}")
+    lines.append('')
+    lines.extend(coverage_lines)
+    # Raw game listings are not verified research. Omit them from Telegram.
     if len(selected) < 10:
         lines.append(f'Only {len(selected)} verified matches; no forced picks.')
     if errors:

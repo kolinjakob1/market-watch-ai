@@ -1,0 +1,23 @@
+name: Sports Scanner Verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['sports_preflight.py', 'sports_engine.py', 'test_repairs.py', '.github/workflows/sports-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python -m unittest -v
+      - name: Free catalog and fixture preflight (no odds credits or Telegram)
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: python sports_preflight.py

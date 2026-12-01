@@ -66,6 +66,15 @@ class Repairs(unittest.TestCase):
             self.assertIsNone(crypto.quote_prices({'t':(NOW-timedelta(hours=1)).isoformat(),'bp':100,'ap':100.1}))
 
 class SportsReportTests(unittest.TestCase):
+    def test_explicit_full_name_alias_not_fuzzy(self):
+        m = market()
+        m['marketSides'][0]['team'].update(name='Celtics',alias='Boston Celtics')
+        self.assertIsNotNone(sports.match(m,[event()]))
+        m['marketSides'][0]['team']['alias'] = 'Boston'
+        self.assertIsNone(sports.match(m,[event()]))
+        m['marketSides'][0]['team']['alias'] = 'Boston Celtics'
+        self.assertIsNone(sports.match(m,[event(),event()]))
+
     def test_quota_status_distinguishes_missing_headers_and_pacing(self):
         self.assertIn('missing', sports.quota_status({}, NOW))
         self.assertIn('exhausted', sports.quota_status({'x-requests-used':500,'x-requests-remaining':0}, NOW))
@@ -136,12 +145,14 @@ class SportsReportTests(unittest.TestCase):
             # Keep the fixture's book/quote timestamps aligned with the simulated scan clock.
             clock.now.return_value=NOW
             body,delivered=sports.run(NOW)
-            self.assertIn('10 ranked',body)
-            self.assertIn('BUY Boston Celtics0 ML',body)
+            self.assertIn('10 assessed basketball',body)
+            self.assertIn('Boston Celtics0 ML',body)
+            self.assertIn('Model ',body)
+            self.assertNotIn('additional exchange listings',body)
             self.assertEqual(body.count(' ML vs '),10)
             delivered()
             repeated, _ = sports.run(NOW)
-            self.assertIn('10 ranked', repeated)
+            self.assertIn('10 assessed basketball', repeated)
             self.assertEqual(repeated.count(' ML vs '), 10)
 
 class CryptoScheduleTests(unittest.TestCase):
