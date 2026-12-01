@@ -154,47 +154,161 @@ def credit_budget(usage, now):
     return max(0, min(remaining, 14 * now.astimezone(timezone.utc).day - used))
 
 
+# Explicit aliases; never infer a women's competition from an ambiguous title.
+NBA = 'NBA'
+COLLEGE = "MEN'S COLLEGE BASKETBALL"
+SOCCER = "MEN'S SOCCER"
+GROUPS = (COLLEGE, SOCCER, NBA)
+COLLEGE_CODES = {'ncaab','cbb','ncaamb','ncaam','ncaab_d1','ncaab_d2','ncaab_d3',
+                 'ncaad1','ncaad2','ncaad3','naia','njcaa'}
+SOCCER_ALIASES = {
+ 'epl':'soccer_epl','mls':'soccer_usa_mls','laliga':'soccer_spain_la_liga',
+ 'll':'soccer_spain_la_liga','bundesliga':'soccer_germany_bundesliga','bun':'soccer_germany_bundesliga',
+ 'seriea':'soccer_italy_serie_a','sea':'soccer_italy_serie_a','ligue1':'soccer_france_ligue_one',
+ 'fl1':'soccer_france_ligue_one','ucl':'soccer_uefa_champs_league','uel':'soccer_uefa_europa_league',
+ 'uecl':'soccer_uefa_europa_conference_league','ligamx':'soccer_mexico_ligamx',
+ 'mex':'soccer_mexico_ligamx','efl':'soccer_efl_champ','eflc':'soccer_efl_champ',
+ 'fa':'soccer_fa_cup','eredivisie':'soccer_netherlands_eredivisie',
+ 'jleague':'soccer_japan_j_league','j1':'soccer_japan_j_league','kleague':'soccer_korea_kleague1',
+ 'spl':'soccer_spl','saudi':'soccer_saudi_arabia_pro_league','sau':'soccer_saudi_arabia_pro_league',
+ 'bra':'soccer_brazil_campeonato','arg':'soccer_argentina_primera_division',
+ 'por':'soccer_portugal_primeira_liga','tur':'soccer_turkey_super_league',
+ 'lib':'soccer_conmebol_copa_libertadores','sud':'soccer_conmebol_copa_sudamericana',
+ 'fifa':'soccer_fifa_world_cup','worldcup':'soccer_fifa_world_cup',
+ 'aleague':'soccer_australia_aleague','bel':'soccer_belgium_first_div',
+ 'den':'soccer_denmark_superliga','gre':'soccer_greece_super_league',
+ 'pol':'soccer_poland_ekstraklasa','sui':'soccer_switzerland_superleague',
+ 'swe':'soccer_sweden_allsvenskan','nor':'soccer_norway_eliteserien',
+ 'copa':'soccer_spain_copa_del_rey','bundesliga2':'soccer_germany_bundesliga2',
+ 'serie_b':'soccer_italy_serie_b','laliga2':'soccer_spain_segunda_division'
+}
+
+
+def soccer_key(key):
+    key = key.lower()
+    return (key.startswith('soccer_') and not any(x in key for x in
+            ('women','female','frauen','nwsl','_wsl','liga_f','_winner','_outright')))
+
+
+def market_league(m):
+    leagues = {str((side.get('team') or {}).get('league','')).strip().lower()
+               for side in m.get('marketSides', [])}
+    leagues.discard('')
+    return next(iter(leagues)) if len(leagues) == 1 else ''
+
+
+def league_mapping(catalog):
+    """All provider-supported men's soccer keys plus unique exact aliases."""
+    mapping = dict(SOCCER_ALIASES)
+    choices = {}
+    for row in catalog:
+        key = str(row.get('key',''))
+        if not soccer_key(key):
+            continue
+        for alias in (key, row.get('title',''), key.removeprefix('soccer_')):
+            if alias:
+                choices.setdefault(norm(alias), set()).add(key)
+    for alias, keys in choices.items():
+        if len(keys) == 1:
+            mapping.setdefault(alias, next(iter(keys)))
+    return {norm(k):v for k,v in mapping.items()}
+
+
+def classify_market(m, mapping):
+    league = market_league(m)
+    if league == 'nba':
+        return NBA, 'basketball_nba'
+    if league in COLLEGE_CODES:
+        # Separate lower divisions are not assumed to be offered by the odds provider.
+        return COLLEGE, 'basketball_ncaab' if league in {'ncaab','cbb','ncaamb','ncaam','ncaab_d1','ncaad1'} else None
+    key = mapping.get(norm(league))
+    if key and soccer_key(key):
+        return SOCCER, key
+    return None, None
+
+
+def choose_leagues(scoped, active_keys, now, cursor):
+    available = {group: set() for group in GROUPS}
+    for m, group, key in scoped:
+        if key in active_keys:
+            available[group].add(key)
+    chosen = []
+    next_cursor = cursor
+    for group in GROUPS:
+        keys = sorted(available[group])
+        if not keys:
+            continue
+        if group == SOCCER:
+            chosen.append(keys[cursor % len(keys)])
+            next_cursor = cursor + 1
+        else:
+            chosen.append(keys[0])
+    return chosen, next_cursor
+
+
+def soccer_consensus(event, now):
+    """Independent regulation 1X2 consensus; not an exchange entry or comparison."""
+    home, away = norm(event['home_team']), norm(event['away_team'])
+    expected = {home, away, 'draw'}
+    if len(expected) != 3:
+        return None
+    start = stamp(event.get('commence_time'))
+    if not start:
+        return None
+    max_age = 60 if start <= now else 300
+    books = {}
+    for book in event.get('bookmakers', []):
+        for market in book.get('markets', []):
+            if market.get('key') != 'h2h':
+                continue
+            updated = stamp(market.get('last_update') or book.get('last_update'))
+            if not updated or not -15 <= (now-updated).total_seconds() <= max_age:
+                continue
+            try:
+                outcomes = market.get('outcomes', [])
+                odds = {norm(o['name']):float(o['price']) for o in outcomes}
+                if len(outcomes) != 3 or set(odds) != expected or not all(math.isfinite(v) and v > 1 for v in odds.values()):
+                    continue
+                raw = {k:1/v for k,v in odds.items()}
+                total = sum(raw.values())
+                if not .98 <= total <= 1.25:
+                    continue
+                books[book['key']] = {k:v/total for k,v in raw.items()}
+            except (KeyError, TypeError, ValueError):
+                continue
+    if len(books) < 3:
+        return None
+    if any(max(v[k] for v in books.values())-min(v[k] for v in books.values()) > .08 for k in expected):
+        return None
+    median = {k:statistics.median(v[k] for v in books.values()) for k in expected}
+    total = sum(median.values())
+    return {k:v/total for k,v in median.items()}, len(books)
+
+
 def run(now):
-    markets = discover(now)
+    all_markets = discover(now)
     diagnostics = {}
-    # Only fetch leagues represented on the exchange, one request per league per scan.
-    leagues = {'nfl': 'americanfootball_nfl', 'nba': 'basketball_nba', 'nhl': 'icehockey_nhl',
-               'mlb': 'baseball_mlb', 'ncaaf': 'americanfootball_ncaaf', 'ncaab': 'basketball_ncaab',
-               'cbb': 'basketball_ncaab', 'cfb': 'americanfootball_ncaaf', 'wcbb': 'basketball_wncaab',
-               'wnba': 'basketball_wnba', 'ufc': 'mma_mixed_martial_arts', 'boxing': 'boxing_boxing',
-               'eurolg': 'basketball_euroleague', 'nbl': 'basketball_nbl',
-               'epl': 'soccer_epl', 'mls': 'soccer_usa_mls', 'laliga': 'soccer_spain_la_liga',
-               'bundesliga': 'soccer_germany_bundesliga', 'seriea': 'soccer_italy_serie_a',
-               'ligue1': 'soccer_france_ligue_one', 'ucl': 'soccer_uefa_champs_league'}
-    present = {str((s.get('team') or {}).get('league', '')).lower() for m in markets for s in m.get('marketSides', [])}
     usage = {}
     catalog = request_json(requests.get, 'https://api.the-odds-api.com/v4/sports', 'Odds API',
                            params={'apiKey': required_env('ODDS_API_KEY')}, usage=usage)
     if not isinstance(catalog, list):
         raise ScannerError('Unexpected sports catalog response')
-    sport_keys = {leagues[k] for k in present & leagues.keys()}
-    # Include each available tour/event for tennis, esports and cricket families.
-    families = {'atp': 'tennis_atp_', 'wta': 'tennis_wta_', 'cs2': 'esports_cs',
-                'dota2': 'esports_dota', 'lol': 'esports_lol', 't20icr': 'cricket_',
-                'odicr': 'cricket_'}
-    for item in catalog:
-        key = item.get('key', '')
-        if item.get('active') and (any(k in present and key.startswith(prefix) for k, prefix in families.items())
-                or any(norm(k) == norm(item.get('title', '')) or norm(k) == norm(key) for k in present)):
-            sport_keys.add(key)
+    mapping = league_mapping(catalog)
+    scoped = [(m, *classify_market(m, mapping)) for m in all_markets]
+    scoped = [(m,g,k) for m,g,k in scoped if g]
+    markets = [m for m,g,k in scoped]
+    groups_by_id = {str(m['id']):g for m,g,k in scoped}
+    keys_by_id = {str(m['id']):k for m,g,k in scoped}
     active_keys = {i['key'] for i in catalog if i.get('active')}
-    sport_keys &= active_keys
-    events = []
-    # At most three one-credit league requests per manually triggered scan.
-    # Prioritize leagues whose exchange games are nearest to starting.
-    def priority(key):
-        relevant = [abs((stamp(m['gameStartTime']) - now).total_seconds()) for m in markets
-                    if any(leagues.get(str((s.get('team') or {}).get('league', '')).lower()) == key
-                           or key.startswith(families.get(str((s.get('team') or {}).get('league', '')).lower(), '\0'))
-                           for s in m.get('marketSides', []))]
-        return min(relevant, default=float('inf')), key
+    state_path = Path('sports_state.json')
+    state = json.loads(state_path.read_text()) if state_path.exists() else {'alerts': {}}
+    cursor = state.get('soccer_cursor', 0)
+    if type(cursor) is not int or cursor < 0:
+        raise ScannerError('Invalid soccer rotation cursor')
+    chosen, next_cursor = choose_leagues(scoped, active_keys, now, cursor)
+    events_by_key = {}
     requested = 0
-    for sport in sorted(sport_keys, key=priority)[:3]:
+    for sport in chosen:
         if credit_budget(usage, now) < 1:
             break
         rows = request_json(requests.get, 'https://api.the-odds-api.com/v4/sports/' + sport + '/odds',
@@ -203,12 +317,25 @@ def run(now):
         requested += 1
         if not isinstance(rows, list):
             raise ScannerError('Unexpected Odds API response')
-        events.extend(rows)
+        events_by_key[sport] = rows
+    if not any(soccer_key(k) for k in events_by_key):
+        next_cursor = cursor
     targets, matched, errors = [], 0, []
     live_markets = 0
     checked_ids = set()
+    soccer_research = []
     for m in markets:
-        e = match(m, events)
+        group = groups_by_id[str(m['id'])]
+        key = keys_by_id[str(m['id'])]
+        if group == SOCCER:
+            # Never compare a 3-way result with a binary contract without verified settlement rules.
+            e = match(m, events_by_key.get(key, []))
+            if e:
+                fair = soccer_consensus(e, max(now, datetime.now(timezone.utc)))
+                if fair:
+                    soccer_research.append((m, e, fair))
+            continue
+        e = match(m, events_by_key.get(key, []))
         if not e:
             continue
         checked_ids.add(str(m['id']))
@@ -229,6 +356,7 @@ def run(now):
         p = max(assessed, key=lambda p: p['edge'])
         p['league'] = str((m['marketSides'][0].get('team') or {}).get('league', '')).upper()
         p['live'] = live
+        p['group'] = group
         p['checked'] = checked.isoformat()
         targets.append(p)
     targets.sort(key=lambda p: p['edge'], reverse=True)
@@ -241,60 +369,75 @@ def run(now):
               f"short of BUY cutoff by {max(0, .02-best['edge'])*100:.2f} cents")
     else:
         print('Sports: no book-verified, quote-valid candidate available for evaluation')
-    # Preserve live coverage alongside upcoming games when both exist.
-    selected = targets[:10]
+    # Reserve a first slot for each verified basketball category, then fill by edge.
+    selected = []
+    for group in (COLLEGE, NBA):
+        first = next((p for p in targets if p['group'] == group), None)
+        if first:
+            selected.append(first)
     for live in (True, False):
-        if not any(p['live'] == live for p in selected):
-            other = next((p for p in targets if p['live'] == live), None)
-            if other and len(selected) == 10:
-                selected[-1] = other
-    # Show unmatched sports as UNRATED, never invent book probabilities or edges.
-    # Rotate through leagues to avoid letting a large college/tennis slate hide others.
-    extras = []
-    seen_leagues = {p['league'].lower() for p in selected}
-    unmatched = [m for m in markets if str(m['id']) not in checked_ids]
-    unmatched.sort(key=lambda m: (str((m.get('marketSides', [{}])[0].get('team') or {}).get('league','')) in seen_leagues,
-                                  abs((stamp(m['gameStartTime'])-now).total_seconds())))
-    attempted = 0
-    for m in unmatched:
-        if attempted >= 30 or len(extras) >= max(3, 10-len(selected)):
+        first = next((p for p in targets if p['live'] == live), None)
+        if first and not any(p['live'] == live for p in selected):
+            selected.append(first)
+    for p in targets:
+        if len(selected) == 10:
             break
-        sides = m.get('marketSides', [])
-        if len(sides) != 2 or {x.get('long') for x in sides} != {True,False} or not all(x.get('tradable') and (x.get('team') or {}).get('name') for x in sides):
-            continue
-        league = str((sides[0].get('team') or {}).get('league','')).lower()
-        if league in {p['league'].lower() for p in extras}:
-            continue
-        attempted += 1
-        try:
-            d = request_json(requests.get, API + '/markets/' + quote(m['slug'], safe='') + '/bbo', 'Polymarket US').get('marketData') or {}
-        except ScannerError as exc:
-            errors.append(str(exc)); continue
-        bid, ask = price(d.get('bestBid')), price(d.get('bestAsk'))
-        if d.get('state') != 'MARKET_STATE_OPEN' or bid is None or ask is None or bid > ask or ask-bid > .04:
-            continue
-        side = next(x for x in sides if x['long'] == (float(bid+ask)/2 >= .5))
-        other = next(x for x in sides if x is not side)
-        extras.append({'team':side['team']['name'], 'opponent':other['team']['name'],
-                       'cost':float(ask if side['long'] else 1-bid), 'slug':m['slug'],
-                       'league':league.upper(), 'start':m['gameStartTime']})
-    # Ranked assessed candidates remain primary; additional sports are clearly separate.
-    state_path = Path('sports_state.json')
-    state = json.loads(state_path.read_text()) if state_path.exists() else {'alerts': {}}
+        if p not in selected:
+            selected.append(p)
+    selected.sort(key=lambda p:p['edge'], reverse=True)
     # Repeat the ranked report each scan, as requested; state is history, not suppression.
     lines = [f'SPORTS | {len(picks)} BUY / {len(selected)} ranked | ' +
              now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
              'BUY = net edge >= 2¢. PASS = no bet at this price.',
              f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
              f'{credit_budget(usage, now)} available under paced budget.']
-    for i, p in enumerate(selected, 1):
-        when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
-            ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')
-        action = 'BUY' if p['edge'] >= .02 else 'PASS'
-        lines.append(
-            f"{i}. {action} {p['team']} ML vs {p['opponent']} | {p['league']} {when} | "
-            f"Now {p['cost']*100:.1f}¢ / Max {p['limit']*100:.1f}¢ | "
-            f"Edge {p['edge']*100:+.1f}¢ | https://polymarket.us/market/{p['slug']}")
+    lines.append('Reference feeds requested: ' + (', '.join(events_by_key) or 'none (quota or coverage)'))
+    lines.append('Coverage: counts are contracts, not distinct games.')
+    for group in GROUPS:
+        group_rows = [(m,k) for m,g,k in scoped if g == group]
+        group_keys = sorted({k for m,k in group_rows if k})
+        fetched = [k for k in group_keys if k in events_by_key]
+        lines.append(f'{group}: {len(group_rows)} markets; {len(fetched)}/{len(group_keys)} mapped league feeds checked.')
+        if group == COLLEGE:
+            lines.append('Lower divisions/NAIA/JUCO: exchange discovery only where identifiable; reference coverage not guaranteed.')
+        if group == SOCCER:
+            lines.append('Men’s soccer league keys discovered: ' + (', '.join(group_keys) or 'none'))
+    if len(all_markets) > len(markets):
+        lines.append(f'{len(all_markets)-len(markets)} other or unclassified contracts excluded.')
+    for group in (COLLEGE, NBA):
+        lines.append(group + ' | verified two-way comparisons')
+        group_picks = [p for p in selected if p['group'] == group]
+        if not group_picks:
+            lines.append('No verified comparisons; check coverage above.')
+        for i, p in enumerate(group_picks, 1):
+            when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
+                ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')
+            action = 'BUY' if p['edge'] >= .02 else 'PASS'
+            lines.append(
+                f"{i}. {action} {p['team']} ML vs {p['opponent']} | {p['league']} {when} | "
+                f"Now {p['cost']*100:.1f}¢ / Max {p['limit']*100:.1f}¢ | "
+                f"Edge {p['edge']*100:+.1f}¢ | https://polymarket.us/market/{p['slug']}")
+    lines.append(SOCCER + ' | regulation 1X2 research only')
+    soccer_research.sort(key=lambda item:abs((stamp(item[1]['commence_time'])-now).total_seconds()))
+    if not soccer_research:
+        lines.append('No exact fixture with three fresh reference books; no verified soccer comparison.')
+    for m,e,(fair,books) in soccer_research[:5]:
+        lines.append(f"{e['home_team']} vs {e['away_team']} | {books} books | "
+                     f"Home {fair[norm(e['home_team'])]:.0%} / Draw {fair['draw']:.0%} / Away {fair[norm(e['away_team'])]:.0%} "
+                     f"| No exchange edge calculated | https://polymarket.us/market/{m['slug']}")
+    # Make exchange discovery visible even when reference matching is unavailable.
+    for group in GROUPS:
+        represented = {p['slug'] for p in selected if p['group'] == group}
+        if group == SOCCER:
+            represented.update(m['slug'] for m,e,fair in soccer_research[:5])
+        unverified = [(m,k) for m,g,k in scoped if g == group and m.get('slug') not in represented]
+        unverified.sort(key=lambda item:abs((stamp(item[0]['gameStartTime'])-now).total_seconds()))
+        if unverified:
+            lines.append(group + ' | additional exchange listings (UNRATED)')
+            for m,k in unverified[:3]:
+                names = [str((s.get('team') or {}).get('name') or s.get('description') or '') for s in m.get('marketSides', [])]
+                label = ' / '.join(n for n in names if n) or str(m.get('title') or m['slug'])
+                lines.append(f"{label[:150]} | {market_league(m)} | https://polymarket.us/market/{m['slug']}")
     if len(selected) < 10:
         lines.append(f'Only {len(selected)} verified matches; no forced picks.')
     if errors:
@@ -305,6 +448,7 @@ def run(now):
     body = '\n'.join(lines)
     print(f'Sports: discovered={len(markets)} matched={matched} live={live_markets} qualifying={len(picks)} reported={len(selected)} errors={len(errors)}')
     def delivered():
+        state['soccer_cursor'] = next_cursor
         for p in selected:
             state['alerts'][p['id']] = {'cost': p['cost'], 'time': now.isoformat()}
         state['alerts'] = {k:v for k,v in state['alerts'].items() if stamp(v['time']) and now - stamp(v['time']) < timedelta(days=3)}

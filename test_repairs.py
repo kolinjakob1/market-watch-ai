@@ -66,6 +66,37 @@ class Repairs(unittest.TestCase):
             self.assertIsNone(crypto.quote_prices({'t':(NOW-timedelta(hours=1)).isoformat(),'bp':100,'ap':100.1}))
 
 class SportsReportTests(unittest.TestCase):
+    def test_scope_and_rotation_reserve_three_categories(self):
+        catalog = [{'key':'soccer_epl','title':'EPL','active':True},
+                   {'key':'soccer_japan_j_league','title':'J League','active':True},
+                   {'key':'soccer_uefa_champs_league_women','title':'UWCL','active':True}]
+        mapping = sports.league_mapping(catalog)
+        scoped = []
+        for code in ('nba','ncaab','ncaab_d2','epl','j1','uwcl','nfl','wncaab'):
+            m = market()
+            for side in m['marketSides']:
+                side['team']['league'] = code
+            group,key = sports.classify_market(m,mapping)
+            if group:
+                scoped.append((m,group,key))
+        self.assertEqual(len(scoped),5)
+        self.assertEqual(scoped[2][1:],(sports.COLLEGE,None))
+        active = {'basketball_nba','basketball_ncaab','soccer_epl','soccer_japan_j_league'}
+        one,cursor = sports.choose_leagues(scoped,active,NOW,0)
+        two,_ = sports.choose_leagues(scoped,active,NOW,cursor)
+        self.assertEqual(one,['basketball_ncaab','soccer_epl','basketball_nba'])
+        self.assertEqual(two,['basketball_ncaab','soccer_japan_j_league','basketball_nba'])
+
+    def test_soccer_draw_is_not_discarded_or_used_as_two_way(self):
+        e = event((2.5,3.0))
+        for b in e['bookmakers']:
+            b['markets'][0]['outcomes'].append({'name':'Draw','price':3.5})
+        result = sports.soccer_consensus(e,NOW)
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(sum(result[0].values()),1.0)
+        self.assertGreater(result[0]['draw'],0)
+        self.assertIsNone(sports.consensus(e,NOW))
+
     def test_credit_budget_fails_closed_and_preserves_monthly_allowance(self):
         start = datetime(2026, 12, 1, tzinfo=timezone.utc)
         self.assertEqual(sports.credit_budget({}, start), 0)
