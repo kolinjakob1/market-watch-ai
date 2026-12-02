@@ -2,41 +2,8 @@
   "version": 1,
   "initial": 500,
   "cash": 223.79219,
-  "realized": -76.208111,
-  "positions": [
-    {
-      "symbol": "TSLA",
-      "underlying": "TSLA",
-      "multiplier": 1,
-      "feed": "iex",
-      "signal_bar": "2026-12-02T14:05:00-05:00",
-      "quantity": 0.233958,
-      "entry": 427.42699999999996,
-      "cost": 99.999966,
-      "mark": 426.11346000000003,
-      "stop": 418.87845999999996,
-      "target": 444.52407999999997,
-      "planned_risk": 1.9999993213200007,
-      "opened_at": "2026-12-02T19:14:11.819780+00:00",
-      "strategy": "intraday-momentum-v2"
-    },
-    {
-      "symbol": "AMD",
-      "underlying": "AMD",
-      "multiplier": 1,
-      "feed": "iex",
-      "signal_bar": "2026-12-02T14:05:00-05:00",
-      "quantity": 0.214497,
-      "entry": 466.20573999999993,
-      "cost": 99.999733,
-      "mark": 462.94659,
-      "stop": 456.8816251999999,
-      "target": 484.85396959999997,
-      "planned_risk": 1.9999946522556038,
-      "opened_at": "2026-12-02T19:14:11.819780+00:00",
-      "strategy": "intraday-momentum-v2"
-    }
-  ],
+  "realized": -77.71173399999999,
+  "positions": [],
   "closed": [
     {
       "symbol": "MSTR",
@@ -1227,6 +1194,46 @@
       "pnl": -1.059587,
       "closed_at": "2026-12-01T20:54:10.160090+00:00",
       "reason": "session close"
+    },
+    {
+      "symbol": "TSLA",
+      "underlying": "TSLA",
+      "multiplier": 1,
+      "feed": "iex",
+      "signal_bar": "2026-12-02T14:05:00-05:00",
+      "quantity": 0.233958,
+      "entry": 427.42699999999996,
+      "cost": 99.999966,
+      "mark": 423.576,
+      "stop": 418.87845999999996,
+      "target": 444.52407999999997,
+      "planned_risk": 1.9999993213200007,
+      "opened_at": "2026-12-02T19:14:11.819780+00:00",
+      "strategy": "intraday-momentum-v2",
+      "exit": 423.576,
+      "pnl": -0.900972,
+      "closed_at": "2026-12-02T20:54:11.456182+00:00",
+      "reason": "session close"
+    },
+    {
+      "symbol": "AMD",
+      "underlying": "AMD",
+      "multiplier": 1,
+      "feed": "iex",
+      "signal_bar": "2026-12-02T14:05:00-05:00",
+      "quantity": 0.214497,
+      "entry": 466.20573999999993,
+      "cost": 99.999733,
+      "mark": 463.39614,
+      "stop": 456.8816251999999,
+      "target": 484.85396959999997,
+      "planned_risk": 1.9999946522556038,
+      "opened_at": "2026-12-02T19:14:11.819780+00:00",
+      "strategy": "intraday-momentum-v2",
+      "exit": 463.39614,
+      "pnl": -0.602651,
+      "closed_at": "2026-12-02T20:54:11.456182+00:00",
+      "reason": "session close"
     }
   ],
   "last_entry": {
@@ -1257,7 +1264,16 @@
     "IWM": "2026-11-18",
     "DIA": "2026-11-27"
   },
-  "updated_at": "2026-12-02T20:34:10.053537+00:00",
-  "equity": 422.785498,
-  "unsettled": []
+  "updated_at": "2026-12-02T20:54:11.216170+00:00",
+  "equity": 422.288266,
+  "unsettled": [
+    {
+      "date": "2026-12-02",
+      "amount": 99.098994
+    },
+    {
+      "date": "2026-12-02",
+      "amount": 99.397082
+    }
+  ]
 }
