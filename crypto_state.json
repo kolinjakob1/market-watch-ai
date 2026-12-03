@@ -1,15 +1,6 @@
 {
-  "cash": 197.53675946131276,
+  "cash": 218.17367246989753,
   "closed": [
-    {
-      "entry": 109.6,
-      "exit": 108.7,
-      "pnl": -1.4,
-      "reason": "STOP",
-      "strategy": "trend",
-      "symbol": "AAVE/USD",
-      "time": "2026-11-16T03:33:10+00:00"
-    },
     {
       "entry": 65005.81,
       "exit": 64619.215,
@@ -2700,6 +2691,15 @@
       "strategy": "trend",
       "symbol": "BTC/USD",
       "time": "2026-12-03T17:23:24+00:00"
+    },
+    {
+      "entry": 67.39,
+      "exit": 69.745,
+      "pnl": 0.64,
+      "reason": "TARGET",
+      "strategy": "exploration_paper",
+      "symbol": "SOL/USD",
+      "time": "2026-12-03T21:23:10+00:00"
     }
   ],
   "cooldown": {
@@ -2711,27 +2711,16 @@
     "ETH/USD": "2026-12-03T15:23:11+00:00",
     "LINK/USD": "2026-12-01T08:23:22+00:00",
     "LTC/USD": "2026-12-01T02:58:10+00:00",
-    "SOL/USD": "2026-12-02T21:23:25+00:00",
+    "SOL/USD": "2026-12-03T21:23:10+00:00",
     "UNI/USD": "2026-12-02T14:23:12+00:00"
   },
-  "last_heartbeat": "2026-12-03T21:03:11+00:00",
+  "last_heartbeat": "2026-12-03T21:23:10+00:00",
   "last_scan": {
-    "events": 0,
+    "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-12-03T21:03:11+00:00"
+    "time": "2026-12-03T21:23:10+00:00"
   },
-  "positions": {
-    "SOL/USD": {
-      "bar": "2026-12-03T20:35:00Z",
-      "entry": 67.39,
-      "qty": 0.29633543452442646,
-      "spent": 20.0,
-      "stop": 66.63686071428572,
-      "strategy": "exploration_paper",
-      "target": 68.74565071428572,
-      "time": "2026-12-03T20:43:10+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
