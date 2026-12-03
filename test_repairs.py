@@ -108,13 +108,35 @@ class SportsReportTests(unittest.TestCase):
             group,key = sports.classify_market(m,mapping)
             if group:
                 scoped.append((m,group,key))
-        self.assertEqual(len(scoped),5)
+        self.assertEqual(len(scoped),6)
+        self.assertEqual(scoped[-1][1:], (sports.NFL, 'americanfootball_nfl'))
         self.assertEqual(scoped[2][1:],(sports.COLLEGE,None))
         active = {'basketball_nba','basketball_ncaab','soccer_epl','soccer_japan_j_league'}
         one,cursor = sports.choose_leagues(scoped,active,NOW,0)
         two,_ = sports.choose_leagues(scoped,active,NOW,cursor)
         self.assertEqual(one,['basketball_ncaab','soccer_epl','basketball_nba'])
         self.assertEqual(two,['basketball_ncaab','soccer_japan_j_league','basketball_nba'])
+        nfl_first,_ = sports.choose_leagues(scoped, active | {'americanfootball_nfl'}, NOW, 0)
+        self.assertEqual(nfl_first,['americanfootball_nfl','basketball_ncaab','soccer_epl','basketball_nba'])
+
+    def test_nfl_exact_identity_and_moneyline(self):
+        m, e = market(), event()
+        for side, name in zip(m['marketSides'], ('Chiefs', 'LA Rams')):
+            side['team'].update(name=name, alias=name, league='nfl')
+        e.update(home_team='Kansas City Chiefs', away_team='Los Angeles Rams')
+        for b in e['bookmakers']:
+            b['markets'][0]['outcomes'][0]['name'] = e['home_team']
+            b['markets'][0]['outcomes'][1]['name'] = e['away_team']
+        self.assertIs(sports.match(m,[e]),e)
+        self.assertEqual(sports.event_team(m['marketSides'][0],e),'kansascitychiefs')
+        self.assertEqual(sports.event_team(m['marketSides'][1],e),'losangelesrams')
+        bbo = {'state':'MARKET_STATE_OPEN','bestBid':{'value':'.49','currency':'USD'},
+               'bestAsk':{'value':'.50','currency':'USD'}}
+        self.assertTrue(sports.evaluate(m,bbo,e,NOW))
+        m['marketSides'][1]['team'].update(name='Los Angeles',alias='Los Angeles')
+        self.assertIsNone(sports.match(m,[e]))
+        m['marketSides'][1]['team'].update(name='Rams',alias='Los Angeles Chargers')
+        self.assertIsNone(sports.match(m,[e]))
 
     def test_soccer_draw_is_not_discarded_or_used_as_two_way(self):
         e = event((2.5,3.0))

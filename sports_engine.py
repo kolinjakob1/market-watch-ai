@@ -193,7 +193,9 @@ def match(market, events):
         return None
     # Explicit team identity only. No substring or fuzzy matching.
     college = market_league(market) in COLLEGE_CODES
-    names = [team_names(s.get('team') or {}) for s in sides]
+    nfl = market_league(market) in {'nfl', 'americanfootball_nfl'}
+    names = [({identity} if (identity := nfl_identity(s.get('team') or {})) else set())
+             if nfl else team_names(s.get('team') or {}) for s in sides]
     if ((not college and (not all(names) or names[0] & names[1]))
             or {s.get('long') for s in sides} != {True, False}):
         return None
@@ -211,9 +213,35 @@ def match(market, events):
             reverse = school_match(sides[0],e['away_team']) and school_match(sides[1],e['home_team'])
             if forward != reverse:
                 matches.append(e)
-        elif (home in names[0] and away in names[1]) or (away in names[0] and home in names[1]):
-            matches.append(e)
+        else:
+            if nfl:
+                home, away = NFL_ALIASES.get(home), NFL_ALIASES.get(away)
+            if home and away and home != away and ((home in names[0] and away in names[1]) or (away in names[0] and home in names[1])):
+                matches.append(e)
     return matches[0] if len(matches) == 1 else None
+
+
+# Exact NFL franchise names and unique nicknames only; never guess from a city.
+NFL_FRANCHISES = (
+    'Arizona Cardinals', 'Atlanta Falcons', 'Baltimore Ravens', 'Buffalo Bills',
+    'Carolina Panthers', 'Chicago Bears', 'Cincinnati Bengals', 'Cleveland Browns',
+    'Dallas Cowboys', 'Denver Broncos', 'Detroit Lions', 'Green Bay Packers',
+    'Houston Texans', 'Indianapolis Colts', 'Jacksonville Jaguars', 'Kansas City Chiefs',
+    'Las Vegas Raiders', 'Los Angeles Chargers', 'Los Angeles Rams', 'Miami Dolphins',
+    'Minnesota Vikings', 'New England Patriots', 'New Orleans Saints', 'New York Giants',
+    'New York Jets', 'Philadelphia Eagles', 'Pittsburgh Steelers', 'San Francisco 49ers',
+    'Seattle Seahawks', 'Tampa Bay Buccaneers', 'Tennessee Titans', 'Washington Commanders',
+)
+NFL_ALIASES = {norm(alias): norm(name) for name in NFL_FRANCHISES
+               for alias in (name, name.rsplit(' ', 1)[-1])}
+NFL_ALIASES.update({'lachargers': 'losangeleschargers', 'larams': 'losangelesrams',
+                    'nygiants': 'newyorkgiants', 'nyjets': 'newyorkjets',
+                    'kcchiefs': 'kansascitychiefs'})
+
+def nfl_identity(team):
+    candidates = {NFL_ALIASES[norm(value)] for value in (team.get('name'), team.get('alias'))
+                  if isinstance(value, str) and norm(value) in NFL_ALIASES}
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 def team_names(team):
@@ -224,7 +252,12 @@ def team_names(team):
 
 
 def event_team(side,event):
-    if str((side.get('team') or {}).get('league','')).lower() in COLLEGE_CODES:
+    league = str((side.get('team') or {}).get('league','')).strip().lower()
+    if league in {'nfl', 'americanfootball_nfl'}:
+        identity = nfl_identity(side.get('team') or {})
+        candidates = {norm(n) for n in (event['home_team'],event['away_team'])
+                      if identity and NFL_ALIASES.get(norm(n)) == identity}
+    elif league in COLLEGE_CODES:
         candidates = {norm(n) for n in (event['home_team'],event['away_team']) if school_match(side,n)}
     else:
         candidates = team_names(side.get('team') or {}) & {norm(event['home_team']),norm(event['away_team'])}
@@ -297,7 +330,9 @@ def credit_budget(usage, now):
 NBA = 'NBA'
 COLLEGE = "MEN'S COLLEGE BASKETBALL"
 SOCCER = "MEN'S SOCCER"
-GROUPS = (COLLEGE, SOCCER, NBA)
+NFL = 'NFL'
+GROUPS = (NFL, COLLEGE, SOCCER, NBA)
+TWO_WAY_GROUPS = (NFL, COLLEGE, NBA)
 COLLEGE_CODES = {'ncaab','cbb','ncaamb','ncaam','ncaab_d1','ncaab_d2','ncaab_d3',
                  'ncaad1','ncaad2','ncaad3','naia','njcaa'}
 SOCCER_ALIASES = {
@@ -356,6 +391,8 @@ def league_mapping(catalog):
 
 def classify_market(m, mapping):
     league = market_league(m)
+    if league in {'nfl', 'americanfootball_nfl'}:
+        return NFL, 'americanfootball_nfl'
     if league == 'nba':
         return NBA, 'basketball_nba'
     if league in COLLEGE_CODES:
@@ -537,9 +574,9 @@ def run(now):
               f"short of BUY cutoff by {max(0, .02-best['edge'])*100:.2f} cents")
     else:
         print('Sports: no book-verified, quote-valid candidate available for evaluation')
-    # Reserve a first slot for each verified basketball category, then fill by edge.
+    # Reserve a first slot for each verified two-way category, then fill by edge.
     selected = []
-    for group in (COLLEGE, NBA):
+    for group in TWO_WAY_GROUPS:
         first = next((p for p in targets if p['group'] == group), None)
         if first:
             selected.append(first)
@@ -554,7 +591,9 @@ def run(now):
             selected.append(p)
     selected.sort(key=lambda p:p['edge'], reverse=True)
     # Repeat the ranked report each scan, as requested; state is history, not suppression.
-    lines = [f'SPORTS RESEARCH | {len(selected)} assessed basketball / {len(soccer_research)} soccer references | ' +
+    basketball_count = sum(p['group'] in (COLLEGE, NBA) for p in selected)
+    nfl_count = sum(p['group'] == NFL for p in selected)
+    lines = [f'SPORTS RESEARCH | {basketball_count} assessed basketball / {nfl_count} NFL / {len(soccer_research)} soccer references | ' +
              now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
              'Model estimates, not guaranteed outcomes. No wagers placed.',
              f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
@@ -579,16 +618,19 @@ def run(now):
             coverage_lines.append('Men’s soccer league keys discovered: ' + (', '.join(group_keys) or 'none'))
     if len(all_markets) > len(markets):
         coverage_lines.append(f'{len(all_markets)-len(markets)} other or unclassified contracts excluded.')
-    for group in (COLLEGE, NBA):
-        lines.append('\n' + group + ' | verified moneyline research')
+    for group in TWO_WAY_GROUPS:
+        lines.append('\n' + group + (' | conditional moneyline paper research' if group == NFL else ' | verified moneyline research'))
+        if group == NFL:
+            lines.append('Two-way book probabilities exclude ties; exchange tie settlement not verified. Paper comparisons only.')
         group_picks = [p for p in selected if p['group'] == group]
         if not group_picks:
             lines.append('No verified comparisons. See coverage below.')
         for i, p in enumerate(group_picks, 1):
             when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
                 ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')
+            paper_label = (' | PAPER LEAN' if p['edge'] >= .02 else ' | PASS') if group == NFL else ''
             lines.append(
-                f"{i}. {p['team']} ML vs {p['opponent']} | {p['league']} {when}\n"
+                f"{i}. {p['team']} ML vs {p['opponent']} | {p['league']} {when}{paper_label}\n"
                 f"Model {p['fair']:.0%} | Exchange {p['cost']*100:.1f}¢ | "
                 f"Model difference after costs {p['edge']*100:+.1f}¢ | {p['books']} books\n"
                 f"https://polymarket.us/market/{p['slug']}")
@@ -608,11 +650,11 @@ def run(now):
     if errors:
         lines.append(f'Warning: {len(errors)} quote requests failed.')
     if not selected:
-        lines.append(f'No verified basketball comparisons. {matched} matched; {len(markets)} scoped contracts discovered.')
+        lines.append(f'No verified basketball or NFL comparisons. {matched} matched; {len(markets)} scoped contracts discovered.')
         if not events_by_key:
             lines.append('No independent odds retrieved: ' + quota_status(usage, now) + '.')
     if diagnostics:
-        lines.append('Basketball rejection reasons: ' + '; '.join(f'{k}={v}' for k,v in sorted(diagnostics.items())))
+        lines.append('Two-way moneyline rejection reasons: ' + '; '.join(f'{k}={v}' for k,v in sorted(diagnostics.items())))
         print('Sports rejection reasons: ' + json.dumps(diagnostics))
     lines.append('Estimates only. Check price before acting. No bets placed.')
     body = '\n'.join(lines)
