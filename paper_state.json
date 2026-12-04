@@ -2,7 +2,7 @@
   "version": 1,
   "initial": 500,
   "cash": 222.77027400000003,
-  "realized": -77.230167,
+  "realized": -79.592304,
   "positions": [
     {
       "symbol": "AMD",
@@ -13,26 +13,10 @@
       "quantity": 0.220252,
       "entry": 454.02356999999995,
       "cost": 99.999599,
-      "mark": 451.0485,
+      "mark": 448.551,
       "stop": 444.9430985999999,
       "target": 472.18451279999994,
       "planned_risk": 1.9999919867928049,
-      "opened_at": "2026-12-04T19:14:10.370333+00:00",
-      "strategy": "intraday-momentum-v2"
-    },
-    {
-      "symbol": "INTC",
-      "underlying": "INTC",
-      "multiplier": 1,
-      "feed": "iex",
-      "signal_bar": "2026-12-04T14:05:00-05:00",
-      "quantity": 1.665001,
-      "entry": 60.059999999999995,
-      "cost": 99.99996,
-      "mark": 59.310629999999996,
-      "stop": 58.858799999999995,
-      "target": 62.462399999999995,
-      "planned_risk": 1.9999992012,
       "opened_at": "2026-12-04T19:14:10.370333+00:00",
       "strategy": "intraday-momentum-v2"
     }
@@ -1307,6 +1291,26 @@
       "pnl": -0.176947,
       "closed_at": "2026-12-03T20:54:11.319716+00:00",
       "reason": "session close"
+    },
+    {
+      "symbol": "INTC",
+      "underlying": "INTC",
+      "multiplier": 1,
+      "feed": "iex",
+      "signal_bar": "2026-12-04T14:05:00-05:00",
+      "quantity": 1.665001,
+      "entry": 60.059999999999995,
+      "cost": 99.99996,
+      "mark": 58.6413,
+      "stop": 58.858799999999995,
+      "target": 62.462399999999995,
+      "planned_risk": 1.9999992012,
+      "opened_at": "2026-12-04T19:14:10.370333+00:00",
+      "strategy": "intraday-momentum-v2",
+      "exit": 58.6413,
+      "pnl": -2.362137,
+      "closed_at": "2026-12-04T20:34:09.292556+00:00",
+      "reason": "stop"
     }
   ],
   "last_entry": {
@@ -1337,7 +1341,12 @@
     "IWM": "2026-11-18",
     "DIA": "2026-11-27"
   },
-  "updated_at": "2026-12-04T20:14:13.329709+00:00",
-  "equity": 420.866866,
-  "unsettled": []
+  "updated_at": "2026-12-04T20:34:08.979215+00:00",
+  "equity": 419.202352,
+  "unsettled": [
+    {
+      "date": "2026-12-04",
+      "amount": 97.637823
+    }
+  ]
 }
