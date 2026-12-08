@@ -181,15 +181,16 @@ class SportsReportTests(unittest.TestCase):
             # Keep the fixture's book/quote timestamps aligned with the simulated scan clock.
             clock.now.return_value=NOW
             body,delivered=sports.run(NOW)
-            self.assertIn('10 assessed basketball',body)
+            self.assertIn('14 assessed basketball',body)
             self.assertIn('Boston Celtics0 ML',body)
             self.assertIn('Model ',body)
             self.assertNotIn('additional exchange listings',body)
-            self.assertEqual(body.count(' ML vs '),10)
+            self.assertEqual(body.count('\nBUY | '),10)
+            self.assertIn('SPORTS SCAN | 10 BUY',body)
             delivered()
             repeated, _ = sports.run(NOW)
-            self.assertIn('10 assessed basketball', repeated)
-            self.assertEqual(repeated.count(' ML vs '), 10)
+            self.assertIn('14 assessed basketball', repeated)
+            self.assertEqual(repeated.count('\nBUY | '), 10)
 
 class CryptoScheduleTests(unittest.TestCase):
     def test_recent_breakout_survives_late_scan_without_chasing(self):
