@@ -9,6 +9,7 @@ import os
 import time
 from datetime import datetime, timezone
 from urllib import request, error
+from zoneinfo import ZoneInfo
 
 WORKFLOW = 'cadence.yml'
 CADENCES = {'crypto.yml': (1200, 180),
@@ -24,9 +25,8 @@ def next_slot(epoch, period, offset):
 
 
 def stock_slot(epoch):
-    dt = datetime.fromtimestamp(epoch, timezone.utc)
-    return (dt.weekday() < 5 and 13 <= dt.hour <= 21) or (
-        dt.weekday() >= 5 and dt.hour == 16 and dt.minute == 14)
+    dt = datetime.fromtimestamp(epoch, ZoneInfo('America/Los_Angeles'))
+    return dt.weekday() < 5 and dt.hour == 8 and dt.minute == 34
 
 
 class GitHub:
@@ -60,7 +60,10 @@ class GitHub:
                 raise RuntimeError(f'GitHub {method} {path} connection failed') from None
 
     def dispatch(self, workflow):
-        self.call('POST', '/actions/workflows/' + workflow + '/dispatches', {'ref':'main'})
+        payload = {'ref': 'main'}
+        if workflow == 'robinhood.yml':
+            payload['inputs'] = {'daily_scan': 'true'}
+        self.call('POST', '/actions/workflows/' + workflow + '/dispatches', payload)
 
 
     def handoff(self, cursor):
@@ -103,7 +106,7 @@ def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=tim
             if current < retry_at.get(name, 0):
                 continue
             scheduled = failures.get(name, due[name])
-            if name == 'robinhood.yml' and not stock_slot(current):
+            if name == 'robinhood.yml' and (not stock_slot(scheduled) or current - scheduled >= period):
                 due[name] = next_slot(current, period, offset)
                 failures.pop(name, None)
                 continue
