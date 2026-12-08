@@ -4,14 +4,16 @@ import os
 import re
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import requests
 
 from news_scanner import classify
+from opening_asset_scan import crypto_report, latest_stock_watch
 from paper_engine import BAR, EASTERN, date, number, quotes, signal
 from scanner import ScannerError, request_json, required_env, send_telegram, telegram_token
 
@@ -35,9 +37,13 @@ def watchlist(raw):
     return [s for s in values if s not in ETF]
 
 
-def get_bars(get, symbols, start, as_of):
+def next_window(now, target):
+    return now.astimezone(PT).replace(hour=6, minute=target, second=0, microsecond=0)
+
+
+def get_bars(get, symbols, start, as_of, feed='iex'):
     page = get(DATA + '/v2/stocks/bars', {'symbols': ','.join(symbols), 'timeframe': '5Min',
-               'feed': 'iex', 'limit': 10000, 'start': start.isoformat(),
+               'feed': feed, 'limit': 10000, 'start': start.isoformat(),
                'end': (as_of - BAR).isoformat()})
     if page.get('next_page_token') or not isinstance(page.get('bars'), dict):
         raise ScannerError('Incomplete Alpaca bars')
@@ -136,44 +142,111 @@ def setup_levels(q, setup):
     return ceiling, stop, target
 
 
-def evaluate(now, get, clock_now=None, symbols=None):
+def premarket_setup(rows, snap, now, start):
+    # IEX can skip thin intervals. Require sufficient trading and continuous
+    # confirmation in the last three completed buckets, not a 21-bar RTH pattern.
+    expected = start + ((now - start) // BAR - 1) * BAR
+    clean = {}
+    for row in rows:
+        t = date(row.get('t'))
+        if not t or not start <= t <= expected or (t-start) % BAR != timedelta(0):
+            continue
+        vals = tuple(number(row.get(k)) for k in ('c','h','v','vw'))
+        if not all(vals) or t in clean:
+            return None, 'invalid extended-hours bars'
+        clean[t] = vals
+    ordered = [clean[t] for t in sorted(clean)]
+    if len(ordered) < 6 or any(expected - i * BAR not in clean for i in range(3)):
+        return None, 'thin or stale premarket bars'
+    prev = snap.get('prevDailyBar') or {}
+    p_close, p_time = number(prev.get('c')), date(prev.get('t'))
+    if not p_close or not p_time or not 0 < (now.astimezone(EASTERN).date() -
+            p_time.astimezone(EASTERN).date()).days <= 7:
+        return None, 'no verified prior daily close'
+    close, _, vol, _ = ordered[-1]
+    volume_avg = sum(v[2] for v in ordered[-6:-1]) / 5
+    rvol = vol / volume_avg
+    vwap = sum(v[2]*v[3] for v in ordered)/sum(v[2] for v in ordered)
+    gap = close / p_close - 1
+    trigger = max(v[1] for v in ordered[-4:-1])
+    dollar_volume = sum(v[2]*v[3] for v in ordered[-6:])
+    if not (.01 <= gap <= .10 and rvol >= 1.5 and close > max(vwap, trigger)
+            and dollar_volume >= 75_000):
+        return None, 'gap, volume or breakout confirmation missing'
+    return ('call', close, vwap, expected), f'gap {gap:+.1%} | RVOL {rvol:.2f}x'
+
+
+def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
     clock_now = clock_now or (lambda: now)
     symbols = symbols if symbols is not None else watchlist(os.getenv('WATCHLIST', DEFAULT))
     clock = get(CLOCK)
     header = f"HUSTLEWATCH | ROBINHOOD STOCKS | {now.astimezone(PT):%a %b %d %I:%M %p PT}"
-    if clock.get('is_open') is False:
+    market_open = clock.get('is_open')
+    if market_open is False:
         next_open = date(clock.get('next_open'))
         text = next_open.astimezone(PT).strftime('%a %I:%M %p PT') if next_open else 'not verified'
-        return f'{header}\nNO BUY | Market closed. Next regular open: {text}.\nNo paper trades or orders.'
-    close = date(clock.get('next_close'))
-    if clock.get('is_open') is not True or not close:
+        if not next_open:
+            raise ScannerError('Alpaca next regular open unavailable')
+        session_open = next_open
+        start = next_open.astimezone(EASTERN).replace(hour=8, minute=0, second=0, microsecond=0)
+        if not start <= now < session_open:
+            return f'{header}\nNO STOCK BUY | Using historical stock watch; next regular open {text}.'
+        end = session_open
+        premarket = True
+    elif market_open is True:
+        if require_premarket:
+            return f'{header}\nNO STOCK BUY | Opening window passed; using the stock watch.'
+        close = date(clock.get('next_close'))
+        if not close:
+            raise ScannerError('Alpaca session close unavailable')
+        start = close.astimezone(EASTERN).replace(hour=9, minute=30, second=0, microsecond=0)
+        end = close - 3 * BAR
+        premarket = False
+        if not start + 21 * BAR <= now < end:
+            return f'{header}\nNO BUY | Need 21 completed 5-min bars; no alerts in the final 15 minutes.'
+    else:
         raise ScannerError('Alpaca session status unavailable')
-    session_open = close.astimezone(EASTERN).replace(hour=9, minute=30, second=0, microsecond=0)
-    if not session_open + 21 * BAR <= now < close - 3 * BAR:
-        return f'{header}\nNO BUY | Need 21 completed 5-min bars; no alerts in the final 15 minutes.'
 
     universe = list(dict.fromkeys(symbols + [BASELINE]))
-    bars = get_bars(get, universe, session_open, now)
-    q_params = {'symbols': ','.join(universe), 'feed': 'iex'}
-    snaps = get(DATA + '/v2/stocks/snapshots', q_params)
-    checked = clock_now()
+    feeds = ('sip', 'iex') if premarket else ('iex',)
+    for feed in feeds:
+        try:
+            q_params = {'symbols': ','.join(universe), 'feed': feed}
+            bars = get_bars(get, universe, start, now, feed)
+            snaps = get(DATA + '/v2/stocks/snapshots', q_params)
+            checked = clock_now()
+            if premarket and feed == 'sip' and not any(quote(snaps.get(s, {}), checked, start)
+                                                       for s in universe):
+                continue
+            break
+        except ScannerError:
+            if feed == feeds[-1]:
+                raise
+    session_open = start
     blockers = Counter()
     shortlist = []
     base_rows = [row for row in bars.get(BASELINE, []) if date(row.get('t'))]
     base_q = quote(snaps.get(BASELINE, {}), checked, session_open)
     completed_start = session_open + ((now - session_open) // BAR - 1) * BAR
     base_prices = [(number(row.get('vw')), number(row.get('v'))) for row in base_rows]
-    base_ok = (base_q and len(base_rows) == (completed_start - session_open) // BAR + 1
+    complete_benchmark = (len(base_rows) == (completed_start - session_open) // BAR + 1
                and sorted(date(row['t']) for row in base_rows)
-               == [session_open + i * BAR for i in range(len(base_rows))]
+               == [session_open + i * BAR for i in range(len(base_rows))])
+    if premarket:
+        stamps = [date(row['t']) for row in base_rows]
+        complete_benchmark = (len(stamps) >= 6 and len(stamps) == len(set(stamps))
+                             and all(start <= t <= completed_start for t in stamps)
+                             and all(completed_start - i * BAR in stamps for i in range(3)))
+    base_ok = (base_q and complete_benchmark and base_prices
                and all(v and p for p, v in base_prices)
                and base_q[0] > sum(p * v for p, v in base_prices) / sum(v for _, v in base_prices))
     for symbol in symbols:
         q = quote(snaps.get(symbol, {}), checked, session_open)
         if not q:
-            blockers['no fresh uncrossed IEX quote'] += 1
+            blockers[f'no fresh uncrossed {feed.upper()} quote'] += 1
             continue
-        momentum, metrics = signal(bars.get(symbol, []), now, session_open)
+        momentum, metrics = (premarket_setup(bars.get(symbol, []), snaps.get(symbol, {}), now, start)
+                             if premarket else signal(bars.get(symbol, []), now, start))
         if not momentum or momentum[0] != 'call':
             blockers['no fresh bullish volume/trend setup'] += 1
             continue
@@ -207,11 +280,11 @@ def evaluate(now, get, clock_now=None, symbols=None):
                 verified.append((name, momentum, metrics, headline, link, official))
             if verified:
                 live = get(DATA + '/v2/stocks/snapshots',
-                           {'symbols': ','.join([BASELINE] + [s[0] for s in verified]), 'feed': 'iex'})
+                           {'symbols': ','.join([BASELINE] + [s[0] for s in verified]), 'feed': feed})
                 final = clock_now()
                 final_base = quote(live.get(BASELINE, {}), final, session_open)
                 if (not final_base or final_base[0] <= sum(p*v for p,v in base_prices)/sum(v for _,v in base_prices)
-                        or final >= close - 3 * BAR):
+                        or final >= end):
                     reasons.append('SPY or session check failed on re-quote')
                     verified = []
                 for name, momentum, metrics, headline, link, official in verified:
@@ -226,7 +299,7 @@ def evaluate(now, get, clock_now=None, symbols=None):
                     ceiling, stop, target = levels
                     floor = math.ceil(momentum[1] * .998 * CENT) / CENT
                     picks.append(f'{name} | BUY only if live ask is ${floor:.2f}–${ceiling:.2f}\n'
-                                 f'IEX ask ${q[1]:.2f} at {final.astimezone(PT):%I:%M:%S %p PT} | '
+                                 f'{feed.upper()} ask ${q[1]:.2f} at {final.astimezone(PT):%I:%M:%S %p PT} | '
                                  f'invalidate ${stop:.2f} | 2R reference ${target:.2f} | {metrics}\n'
                                  f'{headline}\n{link}\nSEC corroboration: {official}\n'
                                  f'https://robinhood.com/stocks/{name}/')
@@ -235,7 +308,11 @@ def evaluate(now, get, clock_now=None, symbols=None):
         except (ScannerError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
             unavailable.append('required news, SEC or re-quote data unavailable')
             picks.clear()
-    body = [header, f'{len(symbols)} stocks screened | {len(shortlist)} technical setups']
+    body = [header, f'{"PREMARKET" if premarket else "REGULAR SESSION"} | {feed.upper()} | '
+            f'{len(symbols)} stocks screened | {len(shortlist)} technical setups']
+    if premarket and clock_now() >= end:
+        picks.clear()
+        unavailable.append('opening bell passed before verification finished')
     if picks:
         body.extend(picks)
         body.append('Signal only. Check Robinhood’s current quote and availability yourself. Skip if price moved; no fills guaranteed.')
@@ -248,6 +325,12 @@ def evaluate(now, get, clock_now=None, symbols=None):
 
 def main():
     dry = os.getenv('DRY_RUN') == '1'
+    scheduled = os.getenv('SCHEDULED_PREMARKET') == '1'
+    if scheduled:
+        local = datetime.now(PT)
+        wait = (next_window(local, 24).replace(second=10) - local).total_seconds()
+        if 0 < wait <= 180:
+            sleep(wait)
     started, now = monotonic(), datetime.now(timezone.utc)
 
     def get(url, params=None):
@@ -255,17 +338,61 @@ def main():
         if url.startswith((DATA + '/', CLOCK)):
             h = {'APCA-API-KEY-ID': required_env('ALPACA_API_KEY'),
                  'APCA-API-SECRET-KEY': required_env('ALPACA_SECRET_KEY')}
-        payload = request_json(requests.get, url, 'SEC filings' if not h.get('APCA-API-KEY-ID') else 'Alpaca',
-                               headers=h, params=params or {})
+        if scheduled:
+            # Do not burn the pre-bell window on retries, redirects or rate limiting.
+            wall = datetime.now(PT)
+            deadline = next_window(wall, 25)
+            # A queued runner that starts after target may still report before the bell.
+            if now.astimezone(PT) >= deadline:
+                deadline = next_window(wall, 30)
+            remaining = (deadline - wall).total_seconds()
+            if remaining <= 0.25:
+                raise ScannerError('Premarket data deadline reached')
+            response = requests.get(url, headers=h, params=params or {}, allow_redirects=False,
+                                    timeout=min(4, remaining / 2))
+            if response.status_code != 200:
+                raise ScannerError(f'Premarket input returned HTTP {response.status_code}')
+            payload = response.json()
+        else:
+            payload = request_json(requests.get, url, 'SEC filings' if not h.get('APCA-API-KEY-ID') else 'Alpaca',
+                                   headers=h, params=params or {})
         if not isinstance(payload, dict):
             raise ScannerError('Unexpected upstream data')
         return payload
 
-    try:
-        report = evaluate(now, get, lambda: now + timedelta(seconds=monotonic() - started))
-    except (ScannerError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
-        print('Required market data unavailable: ' + type(exc).__name__, file=sys.stderr)
-        report = 'HUSTLEWATCH | ROBINHOOD STOCKS\nNO BUY | Required market data unavailable. No paper trades or orders.'
+    def clock_now():
+        return now + timedelta(seconds=monotonic() - started)
+
+    def section(fn, change):
+        try:
+            return fn()
+        except (ScannerError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            print(f'{change}: {type(exc).__name__}', file=sys.stderr)
+            return change
+
+    symbols = watchlist(os.getenv('WATCHLIST', DEFAULT))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        stock_future = pool.submit(section, lambda: evaluate(now, get, clock_now, symbols,
+                                          require_premarket=scheduled),
+                                   'NO STOCK BUY | A required stock feed was unavailable.')
+        crypto_future = pool.submit(section, lambda: crypto_report(now, get, clock_now),
+                                    'NO CRYPTO BUY | Crypto prices or bars unavailable.')
+        context_future = pool.submit(section, lambda: latest_stock_watch(now, get, symbols),
+                                     'STOCK WATCH | Historical prices unavailable.')
+        stock = stock_future.result()
+        crypto = crypto_future.result()
+        context = context_future.result()
+    if scheduled:
+        local = datetime.now(PT)
+        if local >= next_window(local, 30) and ' | BUY only ' in stock:
+            stock = 'NO STOCK BUY | Opening bell passed before delivery.'
+        wait = (next_window(local, 25) - local).total_seconds()
+        if 0 < wait <= 90:
+            sleep(wait)
+    if ' | BUY only ' not in stock:
+        stock += '\n\n' + context
+    report = ('HUSTLEWATCH | STOCKS + CRYPTO\n\n' + stock + '\n\n' + crypto +
+              '\n\nReview the live quote and availability in Robinhood. No paper fills or broker orders.')
     print(report)
     if not dry:
         send_telegram(telegram_token(required_env('TELEGRAM_BOT_TOKEN')), required_env('TELEGRAM_CHAT_ID'), report)

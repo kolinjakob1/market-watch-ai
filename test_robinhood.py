@@ -82,16 +82,87 @@ class StockAlerts(unittest.TestCase):
         def closed(url):
             self.assertEqual(stock.CLOCK, url)
             return {'is_open':False, 'next_open':self.open.isoformat()}
-        self.assertIn('NO BUY | Market closed', stock.evaluate(self.now, closed, symbols=['AAPL']))
+        self.assertIn('NO STOCK BUY | Using historical stock watch', stock.evaluate(self.now, closed, symbols=['AAPL']))
+
+    def make_premarket(self):
+        self.now = self.now.replace(hour=14, minute=24, second=10)
+        self.open = self.now.replace(hour=14, minute=30, second=0)
+        start = self.now.replace(hour=13, minute=0, second=0)
+        for name in self.bars:
+            is_stock = name == 'AAPL'
+            self.bars[name] = [{'t': (start+i*stock.BAR).isoformat(),
+                                'c': 101 if is_stock and i == 15 else 100,
+                                'h': 101 if is_stock and i == 15 else 100,
+                                'v': 2600 if is_stock and i == 15 else 1000,
+                                'vw': 101 if is_stock and i == 15 else 100}
+                               for i in range(16)]
+        self.q = self.snap()
+        self.q['AAPL']['prevDailyBar'] = {'t':(self.now-timedelta(days=1)).isoformat(),'c':99}
+        self.article['created_at'] = (self.now-timedelta(hours=1)).isoformat()
+        self.sec['filings']['recent']['acceptanceDateTime'][0] = self.article['created_at']
+
+    def test_premarket_sip_is_usable_while_regular_clock_closed(self):
+        self.make_premarket()
+        def get(url, params=None):
+            if url == stock.CLOCK:
+                return {'is_open':False, 'next_open':self.open.isoformat()}
+            return self.get(url, params)
+        report = stock.evaluate(self.now, get, symbols=['AAPL'], require_premarket=True)
+        self.assertIn('PREMARKET | SIP', report)
+        self.assertIn('AAPL | BUY only', report)
+        self.assertIn('gap +2.0%', report)
+
+    def test_premarket_denied_sip_falls_back_to_live_iex(self):
+        self.make_premarket()
+        def get(url, params=None):
+            if url == stock.CLOCK:
+                return {'is_open':False, 'next_open':self.open.isoformat()}
+            if (params or {}).get('feed') == 'sip':
+                raise stock.ScannerError('subscription denied')
+            return self.get(url, params)
+        report = stock.evaluate(self.now, get, symbols=['AAPL'], require_premarket=True)
+        self.assertIn('PREMARKET | IEX', report)
+        self.assertIn('AAPL | BUY only', report)
+
+    def test_premarket_without_confirmed_prior_close_never_calls_buy(self):
+        self.make_premarket()
+        self.q['AAPL'].pop('prevDailyBar')
+        def get(url, params=None):
+            if url == stock.CLOCK:
+                return {'is_open':False, 'next_open':self.open.isoformat()}
+            return self.get(url, params)
+        report = stock.evaluate(self.now, get, symbols=['AAPL'], require_premarket=True)
+        self.assertIn('NO BUY', report)
+        self.assertNotIn('BUY only', report)
+
+    def test_scheduled_run_after_open_never_uses_regular_session(self):
+        report = stock.evaluate(self.now, self.get, symbols=['AAPL'], require_premarket=True)
+        self.assertIn('Opening window passed', report)
+        self.assertEqual(self.calls,[stock.CLOCK])
+
+    def test_premarket_benchmark_or_quote_never_allows_stale_buy(self):
+        self.make_premarket()
+        self.bars['SPY'].pop()
+        def get(url, params=None):
+            if url == stock.CLOCK:
+                return {'is_open':False, 'next_open':self.open.isoformat()}
+            return self.get(url, params)
+        report = stock.evaluate(self.now, get, symbols=['AAPL'], require_premarket=True)
+        self.assertIn('SPY above-VWAP check not confirmed', report)
+        self.assertNotIn('BUY only', report)
 
     def test_entrypoint_reports_data_outage_without_placing_orders(self):
         with (patch.dict('os.environ', {'TELEGRAM_BOT_TOKEN':'fixture', 'TELEGRAM_CHAT_ID':'fixture'}),
              patch.object(stock, 'evaluate', side_effect=stock.ScannerError('invalid data')),
              patch.object(stock, 'telegram_token', return_value='fixture'),
+             patch.object(stock, 'crypto_report', return_value='CRYPTO fixture'),
+             patch.object(stock, 'latest_stock_watch', return_value='WATCH fixture'),
              patch.object(stock, 'send_telegram') as send):
             stock.main()
         send.assert_called_once()
-        self.assertIn('NO BUY | Required market data unavailable', send.call_args.args[2])
+        self.assertIn('NO STOCK BUY | A required stock feed was unavailable', send.call_args.args[2])
+        self.assertIn('CRYPTO fixture', send.call_args.args[2])
+        self.assertIn('WATCH fixture', send.call_args.args[2])
 
 
 if __name__ == '__main__':
