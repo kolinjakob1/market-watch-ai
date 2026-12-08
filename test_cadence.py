@@ -34,15 +34,11 @@ class CadenceTests(unittest.TestCase):
         self.assertTrue(clock.stock_slot(epoch('2026-11-02T14:22:00Z')))
         self.assertTrue(clock.stock_slot(epoch('2026-07-01T13:22:00Z')))
         self.assertFalse(clock.stock_slot(epoch('2026-11-01T14:22:00Z')))
-    def test_real_ten_and_twenty_minute_intervals_without_drift(self):
+    def test_no_weekend_or_retired_automatic_dispatch(self):
         timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer)
         clock.run(gh,4200,now=timer.now,sleep=timer.sleep)
-        for workflow,interval in [('crypto.yml',1200),('news.yml',600)]:
-            starts=[t for name,t in gh.events if name==workflow]
-            self.assertGreaterEqual(len(starts),3)
-            self.assertTrue(all(b-a==interval for a,b in zip(starts,starts[1:])))
-        self.assertFalse(any(n in ('robinhood.yml','scanner.yml') for n,t in gh.events))
-        self.assertIsNotNone(gh.cursor)
+        self.assertEqual(gh.events, [])
+        self.assertEqual(set(gh.cursor), {'robinhood.yml'})
     def test_weekday_stock_sends_once_before_625_pacific(self):
         timer=FakeTime(epoch('2026-11-02T14:00:00Z'));gh=FakeGitHub(timer)
         clock.run(gh,3600,now=timer.now,sleep=timer.sleep)
@@ -56,21 +52,21 @@ class CadenceTests(unittest.TestCase):
              'news.yml':epoch('2026-11-02T14:16:00Z')}
         clock.run(gh,60,cursor=old,now=timer.now,sleep=timer.sleep)
         self.assertFalse(gh.events)
-        self.assertEqual(gh.cursor['crypto.yml'],epoch('2026-11-02T14:23:00Z'))
+        self.assertNotIn('crypto.yml', gh.cursor)
         self.assertEqual(gh.cursor['robinhood.yml'],epoch('2026-11-02T14:22:00Z'))
 
     def test_handoff_catches_slot_crossed_during_worker_startup(self):
-        timer=FakeTime(epoch('2026-11-01T17:42:50Z'));first=FakeGitHub(timer)
+        timer=FakeTime(epoch('2026-11-02T14:21:50Z'));first=FakeGitHub(timer)
         clock.run(first,5,now=timer.now,sleep=timer.sleep)
-        timer.sleep(20)  # new worker begins after the 17:43 crypto slot
+        timer.sleep(20)  # new worker begins after the 14:22 stock slot
         second=FakeGitHub(timer)
         clock.run(second,10,cursor=first.cursor,now=timer.now,sleep=timer.sleep)
-        self.assertEqual([n for n,t in second.events],['crypto.yml'])
-        self.assertGreaterEqual(second.events[0][1],epoch('2026-11-01T17:43:00Z'))
+        self.assertEqual([n for n,t in second.events],['robinhood.yml'])
+        self.assertGreaterEqual(second.events[0][1],epoch('2026-11-02T14:22:00Z'))
     def test_transient_dispatch_failure_retries_without_losing_slot(self):
-        timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer,fail='crypto.yml')
+        timer=FakeTime(epoch('2026-11-02T14:21:50Z'));gh=FakeGitHub(timer,fail='robinhood.yml')
         clock.run(gh,100,now=timer.now,sleep=timer.sleep)
-        self.assertEqual([t for n,t in gh.events if n=='crypto.yml'],[epoch('2026-11-01T17:43:15Z')])
+        self.assertEqual([t for n,t in gh.events if n=='robinhood.yml'],[epoch('2026-11-02T14:22:15Z')])
         self.assertFalse(any(n=='scanner.yml' for n,t in gh.events))
     def test_self_dispatch_payload_uses_supported_workflow_inputs(self):
         with patch.dict('os.environ',{'GITHUB_REPOSITORY':'test/repo','GH_TOKEN':'not-real'}):
@@ -87,15 +83,23 @@ class CadenceTests(unittest.TestCase):
         gh.handoff=Mock(side_effect=RuntimeError('permission denied'))
         with self.assertRaises(RuntimeError):clock.run(gh,1,now=timer.now,sleep=timer.sleep)
 
-    def test_rolling_upgrade_accepts_old_cursor_and_dispatches_news(self):
-        timer=FakeTime(epoch('2026-11-01T17:45:50Z'));gh=FakeGitHub(timer)
-        old={name:clock.next_slot(timer.now(),*cadence) for name,cadence in clock.CADENCES.items() if name!='news.yml'}
-        old['scanner.yml']=clock.next_slot(timer.now(),600,120)
+    def test_rolling_upgrade_keeps_stock_and_discards_retired_dispatches(self):
+        timer=FakeTime(epoch('2026-11-02T14:22:05Z'));gh=FakeGitHub(timer)
+        old={'robinhood.yml':epoch('2026-11-02T14:22:00Z'), 'crypto.yml':1234,
+             'news.yml':1234,'scanner.yml':1234}
         clock.run(gh,20,cursor=old,now=timer.now,sleep=timer.sleep)
-        self.assertEqual([name for name,t in gh.events],['news.yml'])
-        self.assertIn('news.yml',gh.cursor)
-        self.assertNotIn('scanner.yml',gh.cursor)
+        self.assertEqual([name for name,t in gh.events],['robinhood.yml'])
+        self.assertEqual(set(gh.cursor),{'robinhood.yml'})
 
+    def test_legacy_workflows_do_not_send_automatically(self):
+        from pathlib import Path
+        files = Path(__file__).parent / '.github/workflows'
+        paper=(files/'crypto.yml').read_text()
+        headlines=(files/'news.yml').read_text()
+        self.assertIn('if: ${{ false }}',paper)
+        self.assertIn("github.actor != 'github-actions[bot]'",headlines)
+        self.assertNotIn('  push:',headlines)
+        self.assertNotIn('  schedule:',headlines)
     def test_unknown_or_invalid_resume_cursor_is_rejected(self):
         timer=FakeTime(epoch('2026-11-01T17:45:50Z'));gh=FakeGitHub(timer)
         cursor={name:1234 for name in clock.CADENCES}
