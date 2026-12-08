@@ -3,7 +3,7 @@ name: HustleWatch Crypto Signals
 
 on:
   workflow_dispatch:
-  # Automatic runs are dispatched by cadence.yml, not GitHub cron.
+  # Legacy simulator paused; its ledger and code are retained.
 permissions:
   contents: write
 
@@ -13,6 +13,8 @@ concurrency:
 
 jobs:
   crypto_scan:
+    # Also block in-flight dispatch requests from pre-pause clock workers.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

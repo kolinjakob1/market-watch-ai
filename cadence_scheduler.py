@@ -1,4 +1,4 @@
-"""Wall-clock dispatcher for paper/research scanners; no market-data or trade keys.
+"""Wall-clock dispatcher for the combined stock and crypto alert; no market-data or trade keys.
 
 A running worker dispatches ordinary scanner workflows, then starts a successor.
 GitHub cron is a recovery trigger only, not the scan clock.
@@ -12,8 +12,8 @@ from urllib import request, error
 from zoneinfo import ZoneInfo
 
 WORKFLOW = 'cadence.yml'
-CADENCES = {'crypto.yml': (1200, 180),
-            'robinhood.yml': (1200, 120), 'news.yml': (600, 360)}
+CADENCES = {'robinhood.yml': (1200, 120)}
+RETIRED = {'scanner.yml', 'crypto.yml', 'news.yml'}
 
 
 def utc(epoch):
@@ -71,14 +71,14 @@ class GitHub:
                   {'ref': 'main', 'inputs': {'cursor': json.dumps(cursor)}})
 
 
-def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=time.sleep):
+def run(github, duration, cursor=None, now=time.time, sleep=time.sleep):
     start = now()
     deadline = start + duration
     due = {name: next_slot(start, *cadence) for name, cadence in CADENCES.items()}
     if cursor:
-        # Old workers may hand off a cursor containing the retired sports slot.
-        required = set(CADENCES) - {'news.yml'}
-        if not required <= set(cursor) <= (set(CADENCES) | {'scanner.yml'}) or not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in cursor.values()):
+        # Older workers can still hand off their retired scanner slots.
+        required = set(CADENCES)
+        if not required <= set(cursor) <= (required | RETIRED) or not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in cursor.values()):
             raise ValueError('Invalid resume cursor')
         # Drop off-grid slots inherited from the former five-minute schedule.
         for name, value in cursor.items():
@@ -88,16 +88,6 @@ def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=tim
                     due[name] = value
     retry_at = {}
     failures = {}
-    if bootstrap:
-        # Immediate initial scans; later sessions preserve fixed wall-clock slots.
-        for name in ('news.yml',):
-            try:
-                github.dispatch(name)
-                print(f'DISPATCH bootstrap {name} accepted={utc(now())}', flush=True)
-            except RuntimeError:
-                failures[name] = start
-                retry_at[name] = start + 15
-                print(f'::warning::Initial dispatch failed for {name}; retrying', flush=True)
     while now() < deadline:
         current = now()
         for name, (period, offset) in CADENCES.items():
@@ -133,7 +123,6 @@ def run(github, duration, bootstrap=False, cursor=None, now=time.time, sleep=tim
 if __name__ == '__main__':
     try:
         run(GitHub(), int(os.environ.get('SESSION_SECONDS', '3300')),
-            bootstrap=os.environ.get('GITHUB_EVENT_NAME') == 'push',
             cursor=json.loads(os.environ.get('RESUME_CURSOR') or '{}'))
     except Exception as exc:
         print(f'::error::Scheduler stopped: {type(exc).__name__}: {exc}', flush=True)
