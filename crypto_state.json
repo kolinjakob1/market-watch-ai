@@ -1,24 +1,6 @@
 {
-  "cash": 57.842550440392145,
+  "cash": 201.52292163852098,
   "closed": [
-    {
-      "entry": 7.0288,
-      "exit": 6.9717,
-      "pnl": -0.22,
-      "reason": "STOP",
-      "strategy": "exploration_paper",
-      "symbol": "AVAX/USD",
-      "time": "2026-11-19T02:33:10+00:00"
-    },
-    {
-      "entry": 1777.07,
-      "exit": 1791.055,
-      "pnl": 0.1,
-      "reason": "TARGET",
-      "strategy": "exploration_paper",
-      "symbol": "ETH/USD",
-      "time": "2026-11-19T03:58:15+00:00"
-    },
     {
       "entry": 73.6622,
       "exit": 74.343,
@@ -2700,48 +2682,45 @@
       "strategy": "trend",
       "symbol": "LTC/USD",
       "time": "2026-12-08T01:23:09+00:00"
+    },
+    {
+      "entry": 85.85,
+      "exit": 85.3687,
+      "pnl": -1.07,
+      "reason": "STOP",
+      "strategy": "trend",
+      "symbol": "AAVE/USD",
+      "time": "2026-12-08T03:03:21+00:00"
+    },
+    {
+      "entry": 35.575,
+      "exit": 35.2421,
+      "pnl": -0.25,
+      "reason": "STOP",
+      "strategy": "exploration_paper",
+      "symbol": "LTC/USD",
+      "time": "2026-12-08T03:03:21+00:00"
     }
   ],
   "cooldown": {
-    "AAVE/USD": "2026-12-08T00:03:11+00:00",
+    "AAVE/USD": "2026-12-08T03:03:21+00:00",
     "AVAX/USD": "2026-12-01T20:03:11+00:00",
     "BCH/USD": "2026-12-07T12:23:20+00:00",
     "BTC/USD": "2026-12-08T00:23:09+00:00",
     "DOGE/USD": "2026-12-07T05:43:09+00:00",
     "ETH/USD": "2026-12-07T05:23:16+00:00",
     "LINK/USD": "2026-12-07T10:43:13+00:00",
-    "LTC/USD": "2026-12-08T01:23:09+00:00",
+    "LTC/USD": "2026-12-08T03:03:21+00:00",
     "SOL/USD": "2026-12-07T09:43:08+00:00",
     "UNI/USD": "2026-12-05T11:03:10+00:00"
   },
-  "last_heartbeat": "2026-12-08T02:43:09+00:00",
+  "last_heartbeat": "2026-12-08T03:03:21+00:00",
   "last_scan": {
-    "events": 1,
+    "events": 2,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-12-08T02:43:09+00:00"
+    "time": "2026-12-08T03:03:21+00:00"
   },
-  "positions": {
-    "AAVE/USD": {
-      "bar": "2026-12-08T02:35:00Z",
-      "entry": 85.85,
-      "qty": 1.453847184959311,
-      "spent": 124.99999999999999,
-      "stop": 85.4798,
-      "strategy": "trend",
-      "target": 86.51636,
-      "time": "2026-12-08T02:43:09+00:00"
-    },
-    "LTC/USD": {
-      "bar": "2026-12-08T02:15:00Z",
-      "entry": 35.575,
-      "qty": 0.5613505251609585,
-      "spent": 20.000000000000004,
-      "stop": 35.389733928625006,
-      "strategy": "exploration_paper",
-      "target": 35.908478928475,
-      "time": "2026-12-08T02:23:10+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
