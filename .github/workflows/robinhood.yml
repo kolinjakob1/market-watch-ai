@@ -30,9 +30,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install requests
-      - run: python -m unittest test_robinhood test_cadence -v
-      - name: Send read-only stock scan
+      - run: python -m unittest test_robinhood test_opening_assets test_cadence -v
+      - name: Run read-only stocks and crypto scan
         env:
+          DRY_RUN: ${{ github.event_name == 'push' && '1' || '0' }}
+          SCHEDULED_PREMARKET: ${{ inputs.daily_scan && '1' || '0' }}
           ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -31,9 +31,9 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(clock.utc(clock.next_slot(t,300,180)),'2026-11-01T18:03:00+00:00')
         self.assertEqual(clock.utc(clock.next_slot(t,600,120)),'2026-11-01T18:02:00+00:00')
         self.assertFalse(clock.stock_slot(t))
-        self.assertTrue(clock.stock_slot(epoch('2026-11-02T16:34:00Z')))
-        self.assertTrue(clock.stock_slot(epoch('2026-07-01T15:34:00Z')))
-        self.assertFalse(clock.stock_slot(epoch('2026-11-01T16:34:00Z')))
+        self.assertTrue(clock.stock_slot(epoch('2026-11-02T14:22:00Z')))
+        self.assertTrue(clock.stock_slot(epoch('2026-07-01T13:22:00Z')))
+        self.assertFalse(clock.stock_slot(epoch('2026-11-01T14:22:00Z')))
     def test_real_ten_and_twenty_minute_intervals_without_drift(self):
         timer=FakeTime(epoch('2026-11-01T17:41:50Z'));gh=FakeGitHub(timer)
         clock.run(gh,4200,now=timer.now,sleep=timer.sleep)
@@ -43,11 +43,11 @@ class CadenceTests(unittest.TestCase):
             self.assertTrue(all(b-a==interval for a,b in zip(starts,starts[1:])))
         self.assertFalse(any(n in ('robinhood.yml','scanner.yml') for n,t in gh.events))
         self.assertIsNotNone(gh.cursor)
-    def test_weekday_stock_sends_once_at_834_pacific(self):
-        timer=FakeTime(epoch('2026-11-02T16:00:00Z'));gh=FakeGitHub(timer)
+    def test_weekday_stock_sends_once_before_625_pacific(self):
+        timer=FakeTime(epoch('2026-11-02T14:00:00Z'));gh=FakeGitHub(timer)
         clock.run(gh,3600,now=timer.now,sleep=timer.sleep)
         starts=[t for name,t in gh.events if name=='robinhood.yml']
-        self.assertEqual(starts,[epoch('2026-11-02T16:34:00Z')])
+        self.assertEqual(starts,[epoch('2026-11-02T14:22:00Z')])
 
     def test_old_five_minute_cursor_moves_to_new_grid(self):
         timer=FakeTime(epoch('2026-11-02T14:07:00Z'));gh=FakeGitHub(timer)
@@ -57,7 +57,7 @@ class CadenceTests(unittest.TestCase):
         clock.run(gh,60,cursor=old,now=timer.now,sleep=timer.sleep)
         self.assertFalse(gh.events)
         self.assertEqual(gh.cursor['crypto.yml'],epoch('2026-11-02T14:23:00Z'))
-        self.assertEqual(gh.cursor['robinhood.yml'],epoch('2026-11-02T14:14:00Z'))
+        self.assertEqual(gh.cursor['robinhood.yml'],epoch('2026-11-02T14:22:00Z'))
 
     def test_handoff_catches_slot_crossed_during_worker_startup(self):
         timer=FakeTime(epoch('2026-11-01T17:42:50Z'));first=FakeGitHub(timer)

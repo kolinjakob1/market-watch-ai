@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 WORKFLOW = 'cadence.yml'
 CADENCES = {'crypto.yml': (1200, 180),
-            'robinhood.yml': (1200, 840), 'news.yml': (600, 360)}
+            'robinhood.yml': (1200, 120), 'news.yml': (600, 360)}
 
 
 def utc(epoch):
@@ -26,7 +26,7 @@ def next_slot(epoch, period, offset):
 
 def stock_slot(epoch):
     dt = datetime.fromtimestamp(epoch, ZoneInfo('America/Los_Angeles'))
-    return dt.weekday() < 5 and dt.hour == 8 and dt.minute == 34
+    return dt.weekday() < 5 and dt.hour == 6 and dt.minute == 22
 
 
 class GitHub:
