@@ -1,15 +1,6 @@
 {
-  "cash": 179.11477115302273,
+  "cash": 198.96953675733138,
   "closed": [
-    {
-      "entry": 74.715,
-      "exit": 75.26,
-      "pnl": 0.53,
-      "reason": "TARGET",
-      "strategy": "trend",
-      "symbol": "SOL/USD",
-      "time": "2026-11-19T14:43:13+00:00"
-    },
     {
       "entry": 9.239,
       "exit": 9.191,
@@ -2700,6 +2691,15 @@
       "strategy": "trend",
       "symbol": "ETH/USD",
       "time": "2026-12-08T10:03:10+00:00"
+    },
+    {
+      "entry": 59.85,
+      "exit": 59.5939,
+      "pnl": -0.15,
+      "reason": "STOP",
+      "strategy": "exploration_paper",
+      "symbol": "SOL/USD",
+      "time": "2026-12-08T10:43:11+00:00"
     }
   ],
   "cooldown": {
@@ -2711,27 +2711,16 @@
     "ETH/USD": "2026-12-08T10:03:10+00:00",
     "LINK/USD": "2026-12-07T10:43:13+00:00",
     "LTC/USD": "2026-12-08T08:23:10+00:00",
-    "SOL/USD": "2026-12-08T06:03:11+00:00",
+    "SOL/USD": "2026-12-08T10:43:11+00:00",
     "UNI/USD": "2026-12-05T11:03:10+00:00"
   },
-  "last_heartbeat": "2026-12-08T10:23:11+00:00",
+  "last_heartbeat": "2026-12-08T10:43:11+00:00",
   "last_scan": {
     "events": 1,
     "fresh_quotes": 10,
     "symbols": 10,
-    "time": "2026-12-08T10:23:11+00:00"
+    "time": "2026-12-08T10:43:11+00:00"
   },
-  "positions": {
-    "SOL/USD": {
-      "bar": "2026-12-08T10:15:00Z",
-      "entry": 59.85,
-      "qty": 0.3336682528421236,
-      "spent": 20.0,
-      "stop": 59.642777875339284,
-      "strategy": "exploration_paper",
-      "target": 60.22299982438929,
-      "time": "2026-12-08T10:23:11+00:00"
-    }
-  },
+  "positions": {},
   "version": 1
 }
