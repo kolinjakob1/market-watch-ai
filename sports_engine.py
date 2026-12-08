@@ -2,6 +2,7 @@
 import json
 import math
 import statistics
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -22,12 +23,12 @@ def norm(value):
     return ''.join(c for c in value.lower() if c.isalnum())
 
 
-def discover(now):
+def discover(now, market_type='moneyline'):
     found = {}
-    for offset in range(0, 20000, 500):
+    for offset in range(0, 1500 if market_type == 'spreads' else 20000, 500):
         data = request_json(requests.get, API + '/markets', 'Polymarket US', params={
             'active': 'true', 'closed': 'false', 'categories': 'sports',
-            'marketTypes': 'moneyline',
+            'marketTypes': market_type,
             'orderBy': 'id', 'orderDirection': 'desc', 'limit': 500, 'offset': offset})
         rows = data.get('markets') if isinstance(data, dict) else None
         if not isinstance(rows, list):
@@ -35,12 +36,14 @@ def discover(now):
         for m in rows:
             start = stamp(m.get('gameStartTime'))
             if (start and now - timedelta(hours=8) < start < now + timedelta(hours=48)
-                    and m.get('marketType') == 'moneyline' and m.get('active')
+                    and m.get('marketType') == market_type and m.get('active')
                     and not m.get('closed') and not m.get('hidden')
                     and m.get('status') == 'MARKET_STATUS_OPEN'):
                 found[m['id']] = m
         if len(rows) < 500:
             return list(found.values())
+    if market_type == 'spreads':
+        return list(found.values())  # optional bounded discovery, never counted as full coverage
     raise ScannerError('Market discovery pagination limit reached; coverage incomplete')
 
 
@@ -264,6 +267,62 @@ def event_team(side,event):
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def spread_consensus(market, event, now):
+    """Same teams, same handicap, full game incl. OT; half-points only (no push)."""
+    if (market.get('sportsMarketType') != 'basketball_team_full_game_spread'
+            or 'overtime is included if played' not in str(market.get('description', '')).lower()
+            or market_league(market) not in COLLEGE_CODES | {'nba'}):
+        return None
+    try:
+        long_line = float(market['line'])
+        if not math.isfinite(long_line) or abs(long_line) % 1 != .5:
+            return None
+        lines = {}
+        for side in market['marketSides']:
+            identity = event_team(side, event)
+            point = float(side['description'])
+            if not identity or identity in lines or point != (long_line if side['long'] else -long_line):
+                return None
+            lines[identity] = point
+    except (TypeError, ValueError, KeyError):
+        return None
+    home, away = norm(event['home_team']), norm(event['away_team'])
+    if set(lines) != {home, away}:
+        return None
+    live = stamp(event['commence_time']) <= now
+    age = 60 if live else 300
+    books = {}
+    for book in event.get('bookmakers', []):
+        for m in book.get('markets', []):
+            t = stamp(m.get('last_update') or book.get('last_update'))
+            if m.get('key') != 'spreads' or not t or not -15 <= (now-t).total_seconds() <= age:
+                continue
+            rows = m.get('outcomes', [])
+            if len(rows) != 2:
+                continue
+            try:
+                if {norm(o['name']):float(o['point']) for o in rows} != lines:
+                    continue
+                dec = {norm(o['name']):float(o['price']) for o in rows}
+                if not all(math.isfinite(v) and v > 1 for v in dec.values()):
+                    continue
+                total = sum(1/v for v in dec.values())
+                if .98 <= total <= 1.20:
+                    books[book['key']] = (1/dec[home])/total
+            except (KeyError, ValueError, TypeError):
+                continue
+    values = list(books.values())
+    if len(values) < 3 or max(values)-min(values) > .08:
+        return None
+    p = statistics.median(values)
+    return {home:p, away:1-p}, len(values)
+
+
+def format_side(p):
+    return p['team'] + (f" {p['point']:+g} vs {p['opponent']}" if 'point' in p
+                        else f" ML vs {p['opponent']}")
+
+
 def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
     def reject(reason):
         if diagnostics is not None:
@@ -274,7 +333,8 @@ def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
         sample = stamp((bbo.get('lastPriceSample') or {}).get('ts'))
         if not sample or not -15 <= (now-sample).total_seconds() <= 30:
             return reject('stale live exchange sample')
-    fair = consensus(event, now)
+    is_spread = m.get('marketType') == 'spreads'
+    fair = spread_consensus(m, event, now) if is_spread else consensus(event, now)
     if not fair:
         return reject('unverified book consensus')
     if bbo.get('state') != 'MARKET_STATE_OPEN':
@@ -307,11 +367,18 @@ def evaluate(m, bbo, event, now, min_edge=.02, diagnostics=None):
                     low = mid
                 else:
                     high = mid
-            limit = math.floor(low * 1000) / 1000
+            try:
+                tick = float(m.get('orderPriceMinTickSize') or .01)
+                if not math.isfinite(tick) or not .001 <= tick <= .05:
+                    return reject('invalid tick size')
+            except (TypeError, ValueError):
+                return reject('invalid tick size')
+            limit = round(math.floor(low / tick) * tick, 6)
             picks.append({'id': str(m['id']) + ':' + str(side['long']), 'slug': m['slug'],
                           'team': name, 'opponent': event['away_team'] if identity == norm(event['home_team']) else event['home_team'],
                           'start': event['commence_time'], 'cost': cost, 'limit': limit,
-                          'fair': p, 'edge': edge, 'books': fair[1]})
+                          'fair': p, 'edge': edge, 'books': fair[1],
+                          **({'point': float(side['description'])} if is_spread else {})})
     if not picks:
         return reject('price band or edge rules')
     return picks
@@ -472,6 +539,19 @@ def quota_status(usage, now):
     return 'available'
 
 
+def fetch_quotes(rows):
+    """Bounded parallel public BBO checks: avoid aging live book prices serially."""
+    def fetch(row):
+        m, _, _, _ = row
+        try:
+            blob = request_json(requests.get, API + '/markets/' + quote(m['slug'], safe='') + '/bbo', 'Polymarket US')
+            return row, blob.get('marketData') or {}, datetime.now(timezone.utc), None
+        except ScannerError as exc:
+            return row, {}, datetime.now(timezone.utc), str(exc)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        return list(pool.map(fetch, rows))
+
+
 def run(now):
     all_markets = discover(now)
     diagnostics = {}
@@ -493,25 +573,53 @@ def run(now):
     if type(cursor) is not int or cursor < 0:
         raise ScannerError('Invalid soccer rotation cursor')
     chosen, next_cursor = choose_leagues(scoped, active_keys, now, cursor)
+    spread_reference = None
+    spread_catalog_warning = None
+    cap = min(3, credit_budget(usage, now))
+    chosen = chosen[:cap]
+    spread_candidates = []
+    # Reserve existing league coverage first; expand moneyline-only discovery with
+    # one basketball spread feed only when today's 3-credit cap has room.
+    if len(chosen) < cap and any(k in chosen for k in ('basketball_ncaab','basketball_nba')):
+        try:
+            spread_candidates = [(m,*classify_market(m,mapping)) for m in discover(now,'spreads')]
+            spread_candidates = [(m,g,k) for m,g,k in spread_candidates
+                                 if k in chosen and g in (NBA,COLLEGE)
+                                 and m.get('sportsMarketType') == 'basketball_team_full_game_spread']
+            if spread_candidates:
+                spread_reference = max((k for k in chosen if k in ('basketball_ncaab','basketball_nba')),
+                                       key=lambda k: sum(x[2] == k for x in spread_candidates))
+        except ScannerError:
+            spread_catalog_warning = 'Basketball spread catalog unavailable; moneyline scan continued.'
     initial_quota = quota_status(usage, now)
-    print(f'Sports quota at start: {initial_quota}; used={usage.get("x-requests-used", "unknown")}; remaining={usage.get("x-requests-remaining", "unknown")}; planned={chosen}')
+    print(f'Sports quota at start: {initial_quota}; used={usage.get("x-requests-used", "unknown")}; remaining={usage.get("x-requests-remaining", "unknown")}; planned={chosen}; spread={spread_reference or "none"}')
     events_by_key = {}
     requested = 0
     for sport in chosen:
-        if credit_budget(usage, now) < 1:
+        budget = credit_budget(usage, now)
+        if budget < 1 or requested >= cap:
             break
+        include_spread = sport == spread_reference and budget >= 2 and requested + 2 <= cap
         rows = request_json(requests.get, 'https://api.the-odds-api.com/v4/sports/' + sport + '/odds',
                             'Odds API', params={'apiKey': required_env('ODDS_API_KEY'), 'regions': 'us',
-                                                'markets': 'h2h', 'oddsFormat': 'decimal'}, usage=usage)
-        requested += 1
+                                                'markets': 'h2h,spreads' if include_spread else 'h2h',
+                                                'oddsFormat': 'decimal'}, usage=usage)
+        requested += 2 if include_spread else 1  # reserve worst case even when provider charges less
         if not isinstance(rows, list):
             raise ScannerError('Unexpected Odds API response')
         events_by_key[sport] = rows
+        if include_spread:
+            for m,g,k in spread_candidates:
+                if k == sport:
+                    scoped.append((m,g,k))
+                    markets.append(m)
+                    groups_by_id[str(m['id'])] = g
+                    keys_by_id[str(m['id'])] = k
     if not any(soccer_key(k) for k in events_by_key):
         next_cursor = cursor
     targets, matched, errors = [], 0, []
     live_markets = 0
-    checked_ids = set()
+    pending = []
     soccer_research = []
     group_stats = {g:{'feed not fetched':0,'no exact fixture':0,'matched':0,'consensus or quote rejected':0,'assessed':0} for g in GROUPS}
     for m in markets:
@@ -540,19 +648,24 @@ def run(now):
             stats['no exact fixture'] += 1
             continue
         stats['matched'] += 1
-        checked_ids.add(str(m['id']))
         matched += 1
         live = stamp(e['commence_time']) <= now
         live_markets += int(live)
-        # Recompute time after network requests, so older odds cannot appear fresh.
         checked = max(now, datetime.now(timezone.utc))
-        try:
-            data = request_json(requests.get, API + '/markets/' + quote(m['slug'], safe='') + '/bbo', 'Polymarket US')
-        except ScannerError as exc:
-            errors.append(str(exc))
+        if m.get('marketType') == 'spreads' and not spread_consensus(m,e,checked):
+            stats['consensus or quote rejected'] += 1
+            diagnostics['unverified exact spread'] = diagnostics.get('unverified exact spread',0)+1
+            continue
+        pending.append((m,e,group,live))
+
+    for (m,e,group,live), bbo, observed, error in fetch_quotes(pending):
+        stats = group_stats[group]
+        if error:
+            errors.append(error)
             stats['consensus or quote rejected'] += 1
             continue
-        assessed = evaluate(m, data.get('marketData') or {}, e, checked, min_edge=-1, diagnostics=diagnostics)
+        checked = max(now, observed, datetime.now(timezone.utc))
+        assessed = evaluate(m, bbo, e, checked, min_edge=-1, diagnostics=diagnostics)
         if not assessed:
             stats['consensus or quote rejected'] += 1
             continue
@@ -563,43 +676,60 @@ def run(now):
         p['live'] = live
         p['group'] = group
         p['checked'] = checked.isoformat()
+        p['fixture_id'] = (norm(e['home_team']), norm(e['away_team']), e['commence_time'])
+        p['fixture'] = (m,e,group,live)
         targets.append(p)
     targets.sort(key=lambda p: p['edge'], reverse=True)
-    picks = [p for p in targets if p['edge'] >= .02]
-    # Explain why the leading assessed candidates are not actionable.
-    # Never manufacture BUY selections from a fixed report quota.
+    # Refresh the actual BUY shortlist just before delivery. A side that drops
+    # below the same threshold does not survive as a recommendation.
+    shortlist = {}
+    for p in targets:
+        if p['edge'] >= .02 and p['group'] != NFL:
+            shortlist.setdefault(p['fixture_id'],p)
+    confirmed = []
+    reviewed = set()
+    for (m,e,g,_), bbo, observed, error in fetch_quotes([p['fixture'] for p in list(shortlist.values())[:10]]):
+        fixture_id = (norm(e['home_team']), norm(e['away_team']), e['commence_time'])
+        original = shortlist[fixture_id]
+        reviewed.add(original['id'])
+        t = max(now, observed, datetime.now(timezone.utc))
+        current = evaluate(m,bbo,e,t,min_edge=.02) if not error else []
+        candidate = next((p for p in current if p['id'] == original['id']),None)
+        if candidate:
+            confirmed.append(original | candidate | {'checked':t.isoformat()})
+    confirmed.sort(key=lambda p:p['edge'], reverse=True)
     if targets:
         best = targets[0]
-        print(f"Sports best net edge={best['edge']*100:+.2f} cents; "
+        print(f"Sports best initial net edge={best['edge']*100:+.2f} cents; "
               f"short of BUY cutoff by {max(0, .02-best['edge'])*100:.2f} cents")
     else:
         print('Sports: no book-verified, quote-valid candidate available for evaluation')
-    # Reserve a first slot for each verified two-way category, then fill by edge.
-    selected = []
-    for group in TWO_WAY_GROUPS:
-        first = next((p for p in targets if p['group'] == group), None)
-        if first:
-            selected.append(first)
-    for live in (True, False):
-        first = next((p for p in targets if p['live'] == live), None)
-        if first and not any(p['live'] == live for p in selected):
-            selected.append(first)
+    # Eligible lines first. Watch items are limited and fenced off from BUYs.
+    watch = []
+    shown_fixtures = {p['fixture_id'] for p in confirmed}
     for p in targets:
-        if len(selected) == 10:
+        if p['id'] in reviewed or p['edge'] >= .02 or p['fixture_id'] in shown_fixtures or p['group'] == NFL:
+            continue
+        if p['cost'] - p['limit'] > .08 or p['limit'] < .10:
+            continue
+        watch.append(p)
+        shown_fixtures.add(p['fixture_id'])
+        if len(watch) >= 3:
             break
-        if p not in selected:
-            selected.append(p)
-    selected.sort(key=lambda p:p['edge'], reverse=True)
-    # Repeat the ranked report each scan, as requested; state is history, not suppression.
-    basketball_count = sum(p['group'] in (COLLEGE, NBA) for p in selected)
-    nfl_count = sum(p['group'] == NFL for p in selected)
-    lines = [f'SPORTS RESEARCH | {basketball_count} assessed basketball / {nfl_count} NFL / {len(soccer_research)} soccer references | ' +
-             now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
+    selected = confirmed + watch
+    basketball_count = sum(p['group'] in (COLLEGE,NBA) for p in targets)
+    nfl_count = sum(p['group'] == NFL for p in targets)
+    status = f'{len(confirmed)} BUY' if confirmed else 'NO BUY'
+    lines = [f'SPORTS SCAN | {status} | ' + now.astimezone(ZoneInfo('America/Los_Angeles')).strftime('%-I:%M %p PT'),
+             f'{basketball_count} assessed basketball / {nfl_count} NFL / {len(soccer_research)} soccer references.',
              'Model estimates, not guaranteed outcomes. No wagers placed.',
-             f'Odds API: {requested} league requests; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
+             f'Odds API: up to {requested} credits this run; {usage.get("x-requests-remaining", "unknown")} provider credits left; '
              f'{credit_budget(usage, now)} available under paced budget.']
-    lines.append('Reference feeds requested: ' + (', '.join(events_by_key) or 'none'))
+    lines.append('Reference leagues: ' + (', '.join(events_by_key) or 'none'))
+    lines.append('Extra spread sample: ' + (spread_reference if any(x.get('marketType')=='spreads' for x in markets) else 'not scanned this run'))
     lines.append('Quota status: ' + quota_status(usage, now))
+    if spread_catalog_warning:
+        lines.append(spread_catalog_warning)
     print('Sports reference feed event counts: ' + json.dumps({k:len(v) for k,v in events_by_key.items()}))
     print('Sports final quota: ' + quota_status(usage, now))
     coverage_lines = ['COVERAGE | counts are contracts, not distinct games.']
@@ -616,24 +746,25 @@ def run(now):
             coverage_lines.append('Lower divisions/NAIA/JUCO: exchange discovery only where identifiable; reference coverage not guaranteed.')
         if group == SOCCER:
             coverage_lines.append('Men’s soccer league keys discovered: ' + (', '.join(group_keys) or 'none'))
-    if len(all_markets) > len(markets):
-        coverage_lines.append(f'{len(all_markets)-len(markets)} other or unclassified contracts excluded.')
-    for group in TWO_WAY_GROUPS:
-        lines.append('\n' + group + (' | conditional moneyline paper research' if group == NFL else ' | verified moneyline research'))
-        if group == NFL:
-            lines.append('Two-way book probabilities exclude ties; exchange tie settlement not verified. Paper comparisons only.')
-        group_picks = [p for p in selected if p['group'] == group]
-        if not group_picks:
-            lines.append('No verified comparisons. See coverage below.')
-        for i, p in enumerate(group_picks, 1):
-            when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
-                ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p')
-            paper_label = (' | PAPER LEAN' if p['edge'] >= .02 else ' | PASS') if group == NFL else ''
-            lines.append(
-                f"{i}. {p['team']} ML vs {p['opponent']} | {p['league']} {when}{paper_label}\n"
-                f"Model {p['fair']:.0%} | Exchange {p['cost']*100:.1f}¢ | "
-                f"Model difference after costs {p['edge']*100:+.1f}¢ | {p['books']} books\n"
+    if len(all_markets) > sum(m.get('marketType','moneyline') == 'moneyline' for m in markets):
+        coverage_lines.append('Other or unclassified moneyline contracts were excluded.')
+    def show(p, label):
+        when = 'LIVE' if p['live'] else stamp(p['start']).astimezone(
+            ZoneInfo('America/Los_Angeles')).strftime('%a %-I:%M%p PT')
+        return (f"{label} | {format_side(p)} | {p['league']} {when}\n"
+                f"Model {p['fair']:.0%} | Ask {p['cost']*100:.1f}¢ | "
+                f"Max {p['limit']*100:.1f}¢ before fees if reverified | Edge {p['edge']*100:+.1f}¢ after costs | {p['books']} books\n"
                 f"https://polymarket.us/market/{p['slug']}")
+    if confirmed:
+        lines.append('\nVERIFIED BUY — recheck ask before acting')
+        lines.extend(show(p,'BUY') for p in confirmed)
+    else:
+        lines.append('No line passed the rechecked 2¢ net threshold after fees and buffer.')
+    if watch:
+        lines.append('\nWATCH ONLY — these are not buys; wait for price and re-scan.')
+        lines.extend(show(p,'PASS') for p in watch)
+    if nfl_count:
+        lines.append('NFL: two-way reference excludes ties; no BUY without settlement equivalence.')
     lines.append('\n' + SOCCER + ' | regulation 1X2 research only')
     soccer_research.sort(key=lambda item:abs((stamp(item[1]['commence_time'])-now).total_seconds()))
     if not soccer_research:
@@ -645,8 +776,7 @@ def run(now):
     lines.append('')
     lines.extend(coverage_lines)
     # Raw game listings are not verified research. Omit them from Telegram.
-    if len(selected) < 10:
-        lines.append(f'Only {len(selected)} verified matches; no forced picks.')
+    lines.append(f'{len(confirmed)} qualified entries; no forced picks.')
     if errors:
         lines.append(f'Warning: {len(errors)} quote requests failed.')
     if not selected:
@@ -658,7 +788,7 @@ def run(now):
         print('Sports rejection reasons: ' + json.dumps(diagnostics))
     lines.append('Estimates only. Check price before acting. No bets placed.')
     body = '\n'.join(lines)
-    print(f'Sports: discovered={len(markets)} matched={matched} live={live_markets} qualifying={len(picks)} reported={len(selected)} errors={len(errors)}')
+    print(f'Sports: discovered={len(markets)} matched={matched} live={live_markets} qualifying={len(confirmed)} reported={len(selected)} errors={len(errors)}')
     def delivered():
         state['soccer_cursor'] = next_cursor
         for p in selected:
