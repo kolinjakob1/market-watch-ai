@@ -41,6 +41,19 @@ class StockAlerts(unittest.TestCase):
         if url.endswith('CIK0000320193.json'): return self.sec
         self.fail('unexpected request ' + url)
 
+    def test_one_line_scheduled_alert_needs_a_verified_setup(self):
+        watch = []
+        detail = stock.evaluate(self.now, self.get, lambda: self.now,
+                                ['AAPL'], watch=watch)
+        self.assertEqual(len(watch), 1)
+        ticker, ceiling = watch[0]
+        self.assertEqual(ticker, 'AAPL')
+        self.assertIn(f"${ceiling:.2f}", detail)
+        self.assertEqual(stock.scheduled_message(detail, watch),
+                         f"WATCH AAPL under ${ceiling:.2f} | Volume and trend confirmed")
+        self.assertEqual(stock.scheduled_message('required data unavailable', []),
+                         'PASS | Required market data unavailable')
+
     def test_conditional_buy_needs_both_sources_and_requote(self):
         result = stock.evaluate(self.now, self.get, symbols=['AAPL'])
         self.assertIn('AAPL | BUY only', result)
