@@ -304,7 +304,7 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False, wa
                                  f'invalidate ${stop:.2f} | 2R reference ${target:.2f} | {metrics}\n'
                                  f'{headline}\n{link}\nSEC corroboration: {official}\n'
                                  f'https://robinhood.com/stocks/{name}/')
-                    verified_watch.append((name, ceiling))
+                    verified_watch.append((name, ceiling, min(date(live[name]['latestQuote']['t']) + FRESH, momentum[3] + 2 * BAR)))
                     if len(picks) == MAX_ALERTS:
                         break
         except (ScannerError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
@@ -329,13 +329,15 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False, wa
 
 def scheduled_message(stock, watch):
     if watch:
-        ticker, ceiling = watch[0]
+        ticker, ceiling, _ = watch[0]
         return f'WATCH {ticker} under ${ceiling:.2f} | Volume and trend confirmed'
     text = stock.lower()
     if 'opening bell passed' in text or 'opening window passed' in text:
         reason = 'Opening window passed'
     elif 'historical stock watch' in text:
         reason = 'No regular session today'
+    elif 'quote expired before delivery' in text:
+        reason = 'Quote expired before delivery'
     elif 'unavailable' in text:
         reason = 'Required market data unavailable'
     elif 'no fresh uncrossed' in text:
@@ -414,6 +416,10 @@ def main():
     if scheduled and local >= next_window(local, 30) and watch:
         watch.clear()
         stock += '\n\nPASS | Opening bell passed before delivery.'
+    if scheduled and watch:
+        watch[:] = [candidate for candidate in watch if local < candidate[2]]
+        if not watch:
+            stock += '\n\nPASS | Quote expired before delivery.'
     message = scheduled_message(stock, watch) if scheduled or dry else None
     if ' | BUY only ' not in stock:
         stock += '\n\n' + context
