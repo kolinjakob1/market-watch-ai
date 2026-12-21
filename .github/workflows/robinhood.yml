@@ -6,9 +6,6 @@ on:
         description: Marks a scheduled scan from the cadence worker
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths: ['.github/workflows/robinhood.yml', 'robinhood_scanner.py', 'test_robinhood.py']
 
 permissions:
   contents: read
@@ -17,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   stock_scan:
-    # Ignore old bot dispatches during rollout; human manual runs are still allowed.
-    if: ${{ github.event_name == 'push' || github.actor != 'github-actions[bot]' || inputs.daily_scan }}
+    # Retired in favor of the scheduled ChatGPT stock report.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
