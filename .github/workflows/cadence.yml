@@ -6,11 +6,6 @@ on:
         description: 'Internal next scan slots, carried across clock handoff'
         required: false
         type: string
-  push:
-    branches: [main]
-    paths: ['cadence_scheduler.py', 'test_cadence.py', '.github/workflows/cadence.yml']
-  schedule:
-    - cron: '11 * * * *'
 permissions:
   actions: write
   contents: read
@@ -19,8 +14,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   clock:
-    # Standard public-repository runner. Avoid surprise private-repository usage.
-    if: github.event.repository.private == false
+    # Paused with the retired GitHub stock scanner.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
