@@ -46,7 +46,9 @@ class StockAlerts(unittest.TestCase):
         detail = stock.evaluate(self.now, self.get, lambda: self.now,
                                 ['AAPL'], watch=watch)
         self.assertEqual(len(watch), 1)
-        ticker, ceiling = watch[0]
+        ticker, ceiling, expires_at = watch[0]
+        self.assertGreater(expires_at, self.now)
+        self.assertLessEqual(expires_at, self.now + stock.FRESH)
         self.assertEqual(ticker, 'AAPL')
         self.assertIn(f"${ceiling:.2f}", detail)
         self.assertEqual(stock.scheduled_message(detail, watch),
