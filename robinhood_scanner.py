@@ -176,7 +176,7 @@ def premarket_setup(rows, snap, now, start):
     return ('call', close, vwap, expected), f'gap {gap:+.1%} | RVOL {rvol:.2f}x'
 
 
-def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
+def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False, watch=None):
     clock_now = clock_now or (lambda: now)
     symbols = symbols if symbols is not None else watchlist(os.getenv('WATCHLIST', DEFAULT))
     clock = get(CLOCK)
@@ -257,6 +257,7 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
         shortlist.append((symbol, momentum, metrics, levels, q))
     shortlist.sort(key=lambda x: ((x[4][1]-x[4][0])/x[4][1], x[0]))
     picks, unavailable = [], []
+    verified_watch = []
     reasons = [f'{v} {k}' for k, v in blockers.most_common()]
     if not base_ok:
         reasons.append('SPY above-VWAP check not confirmed')
@@ -303,6 +304,7 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
                                  f'invalidate ${stop:.2f} | 2R reference ${target:.2f} | {metrics}\n'
                                  f'{headline}\n{link}\nSEC corroboration: {official}\n'
                                  f'https://robinhood.com/stocks/{name}/')
+                    verified_watch.append((name, ceiling))
                     if len(picks) == MAX_ALERTS:
                         break
         except (ScannerError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
@@ -314,6 +316,8 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
         picks.clear()
         unavailable.append('opening bell passed before verification finished')
     if picks:
+        if watch is not None:
+            watch.extend(verified_watch)
         body.extend(picks)
         body.append('Signal only. Check Robinhood’s current quote and availability yourself. Skip if price moved; no fills guaranteed.')
     else:
@@ -321,6 +325,24 @@ def evaluate(now, get, clock_now=None, symbols=None, require_premarket=False):
         if reasons:
             body.append('What blocked it: ' + '; '.join(reasons[:10]))
     return '\n\n'.join(body)
+
+
+def scheduled_message(stock, watch):
+    if watch:
+        ticker, ceiling = watch[0]
+        return f'WATCH {ticker} under ${ceiling:.2f} | Volume and trend confirmed'
+    text = stock.lower()
+    if 'opening bell passed' in text or 'opening window passed' in text:
+        reason = 'Opening window passed'
+    elif 'historical stock watch' in text:
+        reason = 'No regular session today'
+    elif 'unavailable' in text:
+        reason = 'Required market data unavailable'
+    elif 'no fresh uncrossed' in text:
+        reason = 'Fresh quotes did not support a setup'
+    else:
+        reason = 'No setup cleared all checks'
+    return f'PASS | {reason}'
 
 
 def main():
@@ -371,9 +393,10 @@ def main():
             return change
 
     symbols = watchlist(os.getenv('WATCHLIST', DEFAULT))
+    watch = []
     with ThreadPoolExecutor(max_workers=3) as pool:
         stock_future = pool.submit(section, lambda: evaluate(now, get, clock_now, symbols,
-                                          require_premarket=scheduled),
+                                          require_premarket=scheduled, watch=watch),
                                    'NO STOCK BUY | A required stock feed was unavailable.')
         crypto_future = pool.submit(section, lambda: crypto_report(now, get, clock_now),
                                     'NO CRYPTO BUY | Crypto prices or bars unavailable.')
@@ -384,18 +407,23 @@ def main():
         context = context_future.result()
     if scheduled:
         local = datetime.now(PT)
-        if local >= next_window(local, 30) and ' | BUY only ' in stock:
-            stock = 'NO STOCK BUY | Opening bell passed before delivery.'
         wait = (next_window(local, 25) - local).total_seconds()
         if 0 < wait <= 90:
             sleep(wait)
+    local = datetime.now(PT)
+    if scheduled and local >= next_window(local, 30) and watch:
+        watch.clear()
+        stock += '\n\nPASS | Opening bell passed before delivery.'
+    message = scheduled_message(stock, watch) if scheduled or dry else None
     if ' | BUY only ' not in stock:
         stock += '\n\n' + context
     report = ('HUSTLEWATCH | STOCKS + CRYPTO\n\n' + stock + '\n\n' + crypto +
               '\n\nReview the live quote and availability in Robinhood. No paper fills or broker orders.')
     print(report)
+    if message:
+        print(f'Scheduled alert: {message}')
     if not dry:
-        send_telegram(telegram_token(required_env('TELEGRAM_BOT_TOKEN')), required_env('TELEGRAM_CHAT_ID'), report)
+        send_telegram(telegram_token(required_env('TELEGRAM_BOT_TOKEN')), required_env('TELEGRAM_CHAT_ID'), message if scheduled else report)
         print('Telegram accepted stock report')
 
 
