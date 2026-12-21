@@ -41,8 +41,14 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python robinhood_scanner.py
       - name: Notify Telegram if scan delivery failed
-        if: failure()
+        if: failure() && github.event_name != 'push'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python failure_fallback.py
+          SCHEDULED_PREMARKET: ${{ inputs.daily_scan && '1' || '0' }}
+        run: |
+          if [ "$SCHEDULED_PREMARKET" = "1" ]; then
+            python -c "from scanner import required_env, send_telegram, telegram_token; send_telegram(telegram_token(required_env('TELEGRAM_BOT_TOKEN')), required_env('TELEGRAM_CHAT_ID'), 'PASS | Scanner or delivery failed')"
+          else
+            python failure_fallback.py
+          fi
