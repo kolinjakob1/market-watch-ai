@@ -8,7 +8,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['.github/workflows/robinhood.yml']
+    paths: ['.github/workflows/robinhood.yml', 'robinhood_scanner.py', 'test_robinhood.py']
 
 permissions:
   contents: read
